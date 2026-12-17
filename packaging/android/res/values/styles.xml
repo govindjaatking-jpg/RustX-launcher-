@@ -3,6 +3,11 @@
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:colorAccent">#9a86ff</item>
+        <item name="android:windowBackground">#08111f</item>
+        <item name="android:colorPrimary">#2563eb</item>
+        <item name="android:colorPrimaryDark">#08111f</item>
+        <item name="android:colorAccent">#38bdf8</item>
+        <item name="android:statusBarColor">#08111f</item>
+        <item name="android:navigationBarColor">#08111f</item>
     </style>
 </resources>

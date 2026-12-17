@@ -30,8 +30,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
-APPLICATION_ID = "dev.horizon.android"
-LABEL = "Horizon"
+APPLICATION_ID = "com.rustx.launcher"
+LABEL = "RustX Launcher"
 # --dev and --preview: an app of its own, installed beside the release (which a build signed with
 # another key cannot install over), with its own folder (HorizonActivity.sharedFolder: HorizonDev,
 # HorizonPreview) and its own sign-in and game files. Preview is what horizon-rust/horizon-android's
@@ -227,7 +227,7 @@ def sign(build_tools, aligned, apk, out):
             run(
                 "keytool", "-genkeypair", "-keystore", keystore, "-storepass", "android",
                 "-keypass", "android", "-alias", alias, "-keyalg", "RSA", "-keysize", "2048",
-                "-validity", "10000", "-dname", "CN=Horizon Android debug",
+                "-validity", "10000", "-dname", "CN=RustX Launcher debug",
             )
     apksigner = tool(build_tools, "apksigner")
     run(
@@ -259,11 +259,11 @@ def main():
     )
     parser.add_argument(
         "--dev", action="store_true",
-        help=f"Horizon Dev ({APPLICATION_ID}{DEV_SUFFIX}), installed beside the release",
+        help=f"RustX Launcher Dev ({APPLICATION_ID}{DEV_SUFFIX}), installed beside the release",
     )
     parser.add_argument(
         "--preview", action="store_true",
-        help=f"Horizon Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), the organisation's CI build",
+        help=f"RustX Launcher Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), the organisation's CI build",
     )
     args = parser.parse_args()
 

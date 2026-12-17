@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Horizon sunset mark; scalable TV launcher banner, no game assets. -->
+<!-- RustX Launcher Cyber Cobalt voxel-cube emblem; scalable TV launcher banner. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="#1B1740" android:pathData="M0,0h320v180h-320z" />
-    <path android:fillColor="#3A2A6E" android:pathData="M0,96h320v84h-320z" />
-    <path android:fillColor="#FFDD8F" android:pathData="M112,104a48,48 0 0 1 96,0z" />
-    <path android:fillColor="#E8A56A" android:pathData="M112,92h96v4h-96z" />
-    <path android:fillColor="#E8A56A" android:pathData="M120,100h80v4h-80z" />
-    <path android:fillColor="#0C1030" android:pathData="M0,128h60v52h-60z M72,118h44v62h-44z M128,134h64v46h-64z M204,112h40v68h-40z M256,126h64v54h-64z" />
+    <path android:fillColor="#07101E" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#0C1C34" android:pathData="M0,96h320v84h-320z" />
+    <path android:fillColor="#0E2547" android:pathData="M72,22h176v136h-176z" />
+    <path android:fillColor="#38BDF8" android:fillAlpha="0.22" android:pathData="M0,95h320v2h-320z" />
+    <path android:fillColor="#1E2736" android:pathData="M160,40 L206,64 L160,88 L114,64 Z" />
+    <path android:fillColor="#283347" android:pathData="M160,46 L196,64 L160,82 L124,64 Z" />
+    <path android:fillColor="#0E1726" android:pathData="M114,64 L160,88 L160,138 L114,114 Z" />
+    <path android:fillColor="#0A1220" android:pathData="M160,88 L206,64 L206,114 L160,138 Z" />
+    <path android:fillColor="#38BDF8" android:pathData="M114,64 L160,88 L160,91 L114,67 Z M160,88 L206,64 L206,67 L160,91 Z M114,74 L118.1,76.2 L118.1,80.2 L114,78 Z M201.9,76.2 L206,74 L206,78 L201.9,80.2 Z" />
+    <path android:fillColor="#1D4ED8" android:pathData="M158.8,88 L161.2,88 L161.2,138 L158.8,138 Z" />
+    <path android:fillColor="#1D4ED8" android:pathData="M121.4,74.8 L130.6,79.6 L130.6,115.6 L121.4,110.8 Z M121.4,74.8 L152.6,91.2 L152.6,99.2 L121.4,82.8 Z M121.4,89.8 L152.6,106.2 L152.6,113.2 L121.4,96.8 Z M143.4,86.4 L152.6,91.2 L152.6,113.2 L143.4,108.4 Z M135.2,103 L144.4,107.8 L153.6,127.6 L143.4,122.4 Z M167.4,91.2 L177.5,85.9 L198.6,110.8 L188.5,116.1 Z M188.5,80.1 L198.6,74.8 L177.5,121.9 L167.4,127.2 Z" />
+    <path android:fillColor="#38BDF8" android:pathData="M121.4,72.8 L152.6,89.2 L152.6,93.2 L121.4,76.8 Z M167.4,89.2 L177.5,83.9 L177.5,87.9 L167.4,93.2 Z M188.5,78.1 L198.6,72.8 L198.6,76.8 L188.5,82.1 Z" />
 </vector>

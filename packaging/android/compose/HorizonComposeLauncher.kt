@@ -89,17 +89,17 @@ private val PixelButtonShape = RoundedCornerShape(6.dp)
 private val PixelChipShape = RoundedCornerShape(6.dp)
 private val PixelBorderWidth = 2.dp
 
-private val ObsidianBg = Color(0xFF0A0E14)
-private val ObsidianSurface = Color(0xFF131A24)
-private val ObsidianSurfaceElevated = Color(0xFF1B2533)
-private val ObsidianBorder = Color(0xFF2D3E52)
-private val EmeraldPrimary = Color(0xFF34D399)
-private val EmeraldContainer = Color(0xFF0E3A2B)
-private val EmeraldOnPrimary = Color(0xFF052418)
-private val DiamondAccent = Color(0xFF38BDF8)
-private val DiamondContainer = Color(0xFF0E2C3E)
+private val ObsidianBg = Color(0xFF08111F)
+private val ObsidianSurface = Color(0xFF101E34)
+private val ObsidianSurfaceElevated = Color(0xFF162947)
+private val ObsidianBorder = Color(0xFF223C63)
+private val EmeraldPrimary = Color(0xFF38BDF8)
+private val EmeraldContainer = Color(0xFF0D2B45)
+private val EmeraldOnPrimary = Color(0xFF06101D)
+private val DiamondAccent = Color(0xFF60A5FA)
+private val DiamondContainer = Color(0xFF0E2340)
 private val ObsidianText = Color(0xFFF4F7FB)
-private val ObsidianMuted = Color(0xFFA9BACB)
+private val ObsidianMuted = Color(0xFFB4C2D4)
 
 private val RendererPresets = listOf(
     "Vulkan / compatibility",
@@ -244,7 +244,7 @@ private val ObsidianMinecraftDarkScheme = darkColorScheme(
     primary = EmeraldPrimary,
     onPrimary = EmeraldOnPrimary,
     primaryContainer = EmeraldContainer,
-    onPrimaryContainer = Color(0xFFD1FAE5),
+    onPrimaryContainer = Color(0xFFD8F3FF),
     secondary = DiamondAccent,
     onSecondary = Color(0xFF042233),
     secondaryContainer = DiamondContainer,
@@ -371,14 +371,14 @@ fun HorizonArchiveMigrationNoticeCard(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = "ARCHIVING SOON • MOVING TO DIAMOND LAUNCHER",
+                    text = "RUSTX LAUNCHER • CYBER COBALT EDITION",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Horizon Android will soon be archived and replaced by Diamond Launcher.",
+                    text = "Fast native Minecraft Java 26.3 launcher built in Rust for Android.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 2,
@@ -477,7 +477,7 @@ fun HorizonComposeLauncherApp(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "HORIZON",
+                                text = "RUSTX",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -755,7 +755,7 @@ private fun HorizonPlayDashboard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v1.0.2",
+                            text = "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v1.0.2",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -823,7 +823,7 @@ private fun HorizonPlayDashboard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "• 60 Built-in Horizon Mods & Shaders Ready",
+                            text = "• 60 Built-in Mods & Shaders Ready",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1148,12 +1148,12 @@ private fun HorizonCatalogPanel(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = "${destination.label} — Horizon Android v1.0.2",
+                        text = "${destination.label} — RustX Launcher v1.0.2",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Active profile mods: $activeModsCount enabled • Monocraft Obsidian UI",
+                        text = "Active profile mods: $activeModsCount enabled • Cyber Cobalt UI",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

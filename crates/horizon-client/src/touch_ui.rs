@@ -2833,7 +2833,7 @@ impl TouchUi {
             dx + 52.0,
             dy + 7.0,
             text_c,
-            "Horizon Control Hub",
+            "RustX Control Hub",
         );
         ui.text(
             Face::Regular,

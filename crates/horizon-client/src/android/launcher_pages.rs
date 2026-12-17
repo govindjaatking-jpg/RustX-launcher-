@@ -43,11 +43,11 @@ fn my3_border() -> u32 {
 }
 #[inline]
 fn mc_diamond_accent() -> u32 {
-    color::hex(0x38BDF8, 255)
+    color::hex(0x60A5FA, 255)
 }
 #[inline]
 fn mc_diamond_soft() -> u32 {
-    color::hex(0x0E2C3E, 242)
+    color::hex(0x0E2340, 242)
 }
 #[inline]
 fn my3_nav_active() -> u32 {
@@ -1331,8 +1331,9 @@ impl Launcher {
         self.targets.push((eq_btn_rect, Action::OpenControlEditor));
 
         let brand_w = (eq_btn_rect[0] - 66.0).max(70.0);
-        ui.text(Face::SemiBold, 16.0, 54.0, 10.0, my3_text(), "Horizon");
-        let version_line = format!("Android {}", crate::backend::VERSION);
+        let fitted_brand = ui.fit_text(Face::SemiBold, 16.0, "RustX Launcher", brand_w);
+        ui.text(Face::SemiBold, 16.0, 54.0, 10.0, my3_text(), &fitted_brand);
+        let version_line = format!("v{} • Android", crate::backend::VERSION);
         let fitted_version = ui.fit_text(Face::Regular, 11.0, &version_line, brand_w);
         ui.text(
             Face::Regular,
@@ -1640,7 +1641,7 @@ impl Launcher {
                 let bento_y = notice_y + notice_h + v_gap;
                 let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
 
-                // Mandatory Archive & Migration Notice: Horizon Android -> Diamond Launcher + Discord CTA
+                // RustX Launcher Cyber Cobalt banner + Discord CTA
                 ui.rounded(content_x, notice_y, content_w, notice_h, 8.0, mc_diamond_soft());
                 ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 8.0, 2.0, mc_diamond_accent());
                 let (disc_r, text_w) = if narrow_play {
@@ -1667,7 +1668,7 @@ impl Launcher {
                     notice_y + 6.0,
                     text_w,
                     mc_diamond_accent(),
-                    "ARCHIVING SOON • MOVING TO DIAMOND LAUNCHER",
+                    "RUSTX LAUNCHER • CYBER COBALT EDITION",
                 );
                 ui.text_clipped(
                     Face::Regular,
@@ -1676,7 +1677,7 @@ impl Launcher {
                     notice_y + 23.0,
                     text_w,
                     my3_text(),
-                    "Horizon Android will soon be archived and replaced by Diamond Launcher.",
+                    "Fast native Minecraft Java 26.3 launcher built in Rust for Android.",
                 );
                 ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 6.0, my3_accent());
                 ui.stroke_rounded(
@@ -1891,16 +1892,16 @@ impl Launcher {
                 ui.stroke_rounded(content_x, bento_y, left_w, bento_h, 10.0, 2.0, my3_border());
                 let ver_header = if let Some(ref info) = self.catalog.update_info {
                     format!(
-                        "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v{} (DOWNLOADED)",
+                        "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v{} (DOWNLOADED)",
                         info.version
                     )
                 } else if installed {
                     format!(
-                        "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v{} (DOWNLOADED)",
+                        "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v{} (DOWNLOADED)",
                         crate::updater::CURRENT_VERSION
                     )
                 } else {
-                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • HORIZON ANDROID".to_owned()
+                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • RUSTX LAUNCHER".to_owned()
                 };
                 let fit_vh = ui.fit_text(Face::SemiBold, 10.8, &ver_header, left_w - 28.0);
                 ui.text(
@@ -1932,7 +1933,7 @@ impl Launcher {
                     vec![
                         "• Uncapped Max FPS (260 FPS) with Vulkan non-blocking swapchain & 120Hz+ display".into(),
                         "• Native horizon-port-pack compiler (.jar -> .hmod) & Modrinth auto-port".into(),
-                        "• Crisp Minecraft pixel typography, obsidian & emerald UI & GoyControl snap-grid".into(),
+                        "• Crisp Minecraft pixel typography, cyber cobalt UI & GoyControl snap-grid".into(),
                     ]
                 } else {
                     vec![
@@ -1984,14 +1985,14 @@ impl Launcher {
                     let rt_hdr = ui.fit_text(
                         Face::SemiBold,
                         12.5,
-                        "Horizon Mod Engine",
+                        "RustX Mod Engine",
                         right_w - 54.0,
                     );
                     ui.text(Face::SemiBold, 12.5, rx + 48.0, bento_y + 10.0, my3_text(), &rt_hdr);
                     let rt_sub = ui.fit_text(
                         Face::Regular,
                         10.5,
-                        "Official Horizon Mods • In-Process Engine",
+                        "Built-in .hmod Mods • In-Process Engine",
                         right_w - 54.0,
                     );
                     ui.text(Face::Regular, 10.5, rx + 48.0, bento_y + 25.0, my3_accent(), &rt_sub);
@@ -2341,7 +2342,7 @@ impl Launcher {
                     content_x + 64.0,
                     y + 50.0,
                     my3_accent(),
-                    "Horizon Built-in • Tap for details & versions",
+                    "RustX Built-in • Tap for details & versions",
                 );
                 if let Some(c) = ui.clip_rect(card_rect) {
                     self.targets.push((c, Action::OpenBundledProject(id)));
@@ -2731,7 +2732,7 @@ impl Launcher {
                 x + 22.0,
                 y + 24.0,
                 my3_text(),
-                "Exit Horizon Android?",
+                "Exit RustX Launcher?",
             );
             let bw = (width - 52.0) * 0.5;
             button(
@@ -4350,7 +4351,7 @@ impl Launcher {
             title_x,
             head_y + 1.0,
             my3_text(),
-            "Horizon Android Update",
+            "RustX Launcher Update",
         );
         let badge_text = format!("v{}  →  v{}", crate::updater::CURRENT_VERSION, info.version);
         let badge_w = ui.measure(Face::SemiBold, 11.8, &badge_text) + 18.0;
@@ -5775,7 +5776,7 @@ impl Launcher {
                             theme_cfg.background_mode == BackgroundMode::Gradient,
                         ),
                         (
-                            "Horizon BG",
+                            "Sunset BG",
                             BackgroundMode::Horizon,
                             theme_cfg.background_mode == BackgroundMode::Horizon,
                         ),
@@ -7102,7 +7103,7 @@ impl Launcher {
                         slug: (*id).to_owned(),
                         title: (*title).to_owned(),
                         summary: (*desc).to_owned(),
-                        author: "Horizon Built-in".into(),
+                        author: "RustX Built-in".into(),
                         downloads: 0,
                         icon: None,
                         page: String::new(),
@@ -7517,7 +7518,7 @@ impl Launcher {
                 match crate::documents::begin_control_import(game_home) {
                     Ok(()) => {
                         self.catalog.status =
-                            "Pick a control .json file — Horizon will auto-detect MCPE or GoyControl and save it in the right folder."
+                            "Pick a control .json file — RustX Launcher will auto-detect MCPE or GoyControl and save it in the right folder."
                                 .into();
                     }
                     Err(err) => {
@@ -7635,13 +7636,13 @@ impl Launcher {
             Some(Action::GameFiles) => {
                 self.catalog.status = if crate::platform::open_documents(crate::document_store::ROOT) {
                     "Game files opened. Worlds, mods, packs, shaders and reports are available here."
-                } else { "Open system Files > Horizon Android." }.into();
+                } else { "Open system Files > RustX Launcher." }.into();
             }
             Some(Action::WorldFiles) => {
                 let id = crate::document_store::folder_id(self.catalog.config.profile, "worlds");
                 self.catalog.status = if crate::platform::open_documents(&id) {
                     "Copy a complete world folder to back up or import. Finish copying before Play; never replace an existing world silently."
-                } else { "Open system Files > Horizon Android > Worlds. Copy complete world folders while the game is closed." }.into();
+                } else { "Open system Files > RustX Launcher > Worlds. Copy complete world folders while the game is closed." }.into();
             }
             Some(Action::WorkerLimit) => self.open_chooser(chooser::Kind::WorkerLimit),
             Some(Action::ChooseWorkerLimit(limit)) => {
@@ -8100,7 +8101,7 @@ impl Launcher {
                 self.catalog.status = if crate::platform::open_documents("reports") {
                     "Opened Reports folder in system Files.".into()
                 } else {
-                    "Reports are saved under Horizon Android > Reports.".into()
+                    "Reports are saved under RustX Launcher > Reports.".into()
                 };
             }
             Some(Action::ToggleLauncherAnimations) => {
@@ -8178,7 +8179,7 @@ impl Launcher {
                     && appearance == horizon_client::ui_theme::ThemeAppearance::Dark
                 {
                     self.catalog.config.theme.preset =
-                        horizon_client::ui_theme::ThemePreset::EmeraldForest;
+                        horizon_client::ui_theme::ThemePreset::CyberCyan;
                 }
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
@@ -8293,7 +8294,7 @@ impl Launcher {
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = "Theme reset to Horizon default (Obsidian Violet).".into();
+                self.catalog.status = "Theme reset to RustX default (Cyber Cobalt).".into();
             }
             Some(Action::SkipIntro) => {
                 self.anim.intro_done = true;
