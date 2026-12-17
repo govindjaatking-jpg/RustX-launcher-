@@ -14,7 +14,7 @@ on:
       build_apk:
         description: Build a public APK for one ABI and upload it as an artifact
         type: boolean
-        default: false
+        default: true
       abi:
         description: ABI built when build_apk is enabled
         type: choice
@@ -83,7 +83,7 @@ jobs:
       - name: Check Android Rust code without building an APK
         run: python3 tools/android_build.py --abi "${{ matrix.abi }}" --check --public --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME_17_X64" --ndk-version 28.2.13676358 --build-tools-version 35.0.0
   apk:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_apk
+    if: github.event_name != 'workflow_dispatch' || inputs.build_apk
     needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -105,7 +105,7 @@ jobs:
           gradle-version: '8.14'
       - name: Install Android toolchain
         env:
-          ABI: ${{ inputs.abi }}
+          ABI: ${{ inputs.abi || 'arm64-v8a' }}
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [[ ! -x "$sdkmanager" ]]; then
@@ -126,14 +126,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             .local/ci-target
-          key: android-apk-${{ runner.os }}-${{ inputs.abi }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'packaging/android/build.gradle') }}-${{ github.sha }}
+          key: android-apk-${{ runner.os }}-${{ inputs.abi || 'arm64-v8a' }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'packaging/android/build.gradle') }}-${{ github.sha }}
           restore-keys: |
-            android-apk-${{ runner.os }}-${{ inputs.abi }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'packaging/android/build.gradle') }}-
+            android-apk-${{ runner.os }}-${{ inputs.abi || 'arm64-v8a' }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'packaging/android/build.gradle') }}-
       - name: Prepare the pinned engine tables
         run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
       - name: Build the debug APK with Gradle
         env:
-          ABI: ${{ inputs.abi }}
+          ABI: ${{ inputs.abi || 'arm64-v8a' }}
         run: |
           python3 tools/android_build.py --abi "$ABI" --public --profile fast \
             --sdk "$ANDROID_HOME" --java-home "${JAVA_HOME_17_X64:-$JAVA_HOME}" --gradle "$(command -v gradle)" \
@@ -142,14 +142,14 @@ jobs:
             --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
       - name: Collect the APK
         env:
-          ABI: ${{ inputs.abi }}
+          ABI: ${{ inputs.abi || 'arm64-v8a' }}
         run: |
           mkdir dist
-          cp ".local/android/apk/$ABI/horizon-android-public.apk" "dist/Horizon-Android-debug-$ABI.apk"
-          (cd dist && sha256sum "Horizon-Android-debug-$ABI.apk" > SHA256SUMS.txt)
+          cp ".local/android/apk/$ABI/horizon-android-public.apk" "dist/RustX-Launcher-debug-$ABI.apk"
+          (cd dist && sha256sum "RustX-Launcher-debug-$ABI.apk" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: horizon-android-debug-${{ inputs.abi }}
+          name: rustx-launcher-debug-${{ inputs.abi || 'arm64-v8a' }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
