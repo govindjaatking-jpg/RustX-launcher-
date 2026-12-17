@@ -6184,7 +6184,7 @@ impl Launcher {
                         "Customize MCPE controls with exact Minecraft sprites, size, opacity & alignment"
                     }
                     horizon_client::touch::ControlStyle::GoyControl => {
-                        "Customize GoyControl buttons, custom keys, toggle, swipe & pass-through"
+                        "Customize Mojo Controls buttons, custom keys, toggle, swipe & pass-through"
                     }
                 };
                 let preset_row_title = format!("{} Preset Selector", sys_name);
@@ -6441,16 +6441,16 @@ impl Launcher {
                     let half_w = (content_w - 10.0) * 0.5;
                     for (i, (title, sub, badge, selected, action)) in [
                         (
-                            "MCPE (Default)",
-                            "Vanilla touch sprites, D-Pad & thumbstick",
+                            "MCPE",
+                            "Vanilla Bedrock sprites, D-Pad & thumbstick",
                             "CLASSIC HUD",
                             is_mcpe,
                             Action::SelectControlMode(horizon_client::touch::ControlStyle::Mcpe),
                         ),
                         (
-                            "GoyControl",
-                            "Custom multi-bind HUD, macros & pass-through",
-                            "PRO OVERLAY",
+                            "Mojo Controls",
+                            "MojoLauncher-style HUD, D-Pad & quick drawer",
+                            "DEFAULT HUD",
                             is_goy,
                             Action::SelectControlMode(
                                 horizon_client::touch::ControlStyle::GoyControl,

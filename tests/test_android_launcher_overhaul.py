@@ -379,10 +379,10 @@ class LauncherOverhaulTests(unittest.TestCase):
         ui_render = (ROOT / "crates/horizon-client-render/src/ui.rs").read_text(encoding="utf-8")
         screens = (ROOT / "crates/horizon-client/src/game/screens.rs").read_text(encoding="utf-8")
 
-        # 1. MCPE Floating Menu bubble appearance (Horizon H icon in MCPE, MenuEquals in GoyControl)
+        # 1. Floating Menu bubble appearance (MCPE '...' vs Mojo Controls Gear icon)
         self.assertIn("if settings.control_style == ControlStyle::Mcpe {", touch_ui)
         self.assertIn("Icon::HorizonLogo", touch_ui)
-        self.assertIn("Icon::MenuEquals", touch_ui)
+        self.assertIn("Icon::Gear", touch_ui)
 
         # 2. Dynamic joystick touch-origin behaviour
         self.assertIn("pub fn move_anchor(&self) -> Option<[f32; 2]>", touch)
@@ -616,7 +616,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub resolution_scale_percent: u32,", layout)
         self.assertIn("pub fn control_icon_from_id(", touch_ui)
         self.assertIn("fn draw_preview_brackets(", touch_ui)
-        self.assertIn("(Icon::HorizonLogo, \"Recommended\")", touch_ui)
+        self.assertIn('"Mojo Controls"', touch_ui)
         self.assertIn("SetResolutionScale(u32),", touch_ui)
         self.assertIn("ToggleGameAnimations,", touch_ui)
 
@@ -702,7 +702,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("query.limit = CATALOG_PAGE_SIZE;", catalog)
         self.assertNotIn("Action::WardrobeZoom(false)", wardrobe)
         self.assertIn("fn default_shadow_size() -> f32 {\n    0.0\n}", layout)
-        self.assertIn("let sens_card_y = body_y + 148.0;", touch_ui)
+        self.assertIn("MOJO_DRAWER_CONTENT_H", touch_ui)
         self.assertIn("pub gyro_sensitivity_dragging: bool,", touch_ui)
         self.assertIn("pub button_scale_dragging: bool,", touch_ui)
         self.assertIn("ACTIVE_SLIDER_DRAG", launcher_pages)
@@ -752,8 +752,8 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertNotIn('#[cfg(not(target_os = "android"))]\n        batch.depth_since', preview_fn)
         self.assertIn("let is_2d = corners.iter().all(|v| v.depth == 0.0);", hud)
 
-        # 4. MCPE top-left '...' draggable & screen-clamped button + Send Key in Recommended tab
-        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.02, 0.03]\n}", layout)
+        # 4. Top-center draggable & screen-clamped floating menu button (clear of ESC) + Send Key in drawer
+        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.48, 0.02]\n}", layout)
         self.assertIn("let total_dots_w = dot_sz * 3.0 + dot_gap * 2.0;", touch_ui)
         self.assertIn('"Send Key (Keyboard / Mouse / Action)"', touch_ui)
 

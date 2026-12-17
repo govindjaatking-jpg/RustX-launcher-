@@ -1201,7 +1201,7 @@ fn draw_input_picker_modal(
             } else if mcpe_exclusive {
                 "Exclusive binding: Keyboard OR Mouse (selecting one clears the other)."
             } else {
-                "Each GoyControl button supports up to 4 simultaneous Event Slots (#1–#4)."
+                "Each Mojo button supports up to 4 simultaneous Event Slots (#1–#4)."
             };
             ui.text_clipped(
                 Face::SemiBold,
@@ -1470,14 +1470,15 @@ pub fn draw_goy_hud(
     let hud_scale = tc.hud_opacity_scale.clamp(0.0, 1.0);
     let mut ui = Ui::mobile(a, b, (0.0, 0.0));
     let (w, h) = (ui.w, ui.h);
-    let text_c = color::hex(0xF4EFFA, 255);
+    let text_c = color::hex(0xF1F5F9, 255);
     let state = tc.state();
 
-    // 1. GoyControl Analog Joystick (Control::Move)
+    // 1. Mojo D-Pad / Analog Joystick (Control::Move)
     if has_goy_move && tc.visible_for_state(Control::Move, in_menu) {
         let p = tc.placement(Control::Move);
         let mut p_draw = p;
-        if tc.settings.mode != crate::touch::Mode::Dpad
+        let is_dpad = tc.settings.mode == crate::touch::Mode::Dpad;
+        if !is_dpad
             && let Some(anchor) = tc.move_anchor()
         {
             p_draw.center = anchor;
@@ -1490,6 +1491,51 @@ pub fn draw_goy_hud(
             let side = rw.min(rh);
             let jx = rx + (rw - side) * 0.5;
             let jy = ry + (rh - side) * 0.5;
+            if is_dpad {
+                let cell = side / 3.0;
+                let gap = (cell * 0.09).clamp(2.0, 4.0);
+                let arm = (cell - gap).max(8.0);
+                let pad_r = (arm * 0.16).clamp(3.0, 6.0);
+                let idle_fill = color::with_alpha(js.base_color, (js.base_opacity * 1.05).min(0.85) * alpha);
+                let idle_stroke = color::with_alpha(js.base_stroke_color, (js.base_opacity + 0.18).min(0.95) * alpha);
+                let act_fill = color::with_alpha(color::hex(0x1D4ED8, 255), 0.86 * alpha);
+                let act_stroke = color::with_alpha(color::hex(0x38BDF8, 255), 0.98 * alpha);
+                let arrow_idle = color::with_alpha(text_c, 0.88 * alpha);
+                let arrow_act = color::with_alpha(color::hex(0xFFFFFF, 255), alpha);
+                // Subtle center anchor
+                let cx0 = jx + cell + gap * 0.5;
+                let cy0 = jy + cell + gap * 0.5;
+                ui.rounded(cx0, cy0, arm, arm, pad_r, color::with_alpha(js.base_color, 0.28 * alpha));
+                let dot = (arm * 0.18).clamp(3.0, 6.0);
+                ui.rounded(cx0 + (arm - dot) * 0.5, cy0 + (arm - dot) * 0.5, dot, dot, dot * 0.5, color::with_alpha(js.base_stroke_color, 0.35 * alpha));
+                // 4 directional arms (0=up, 1=down, 2=left, 3=right)
+                let arms = [
+                    (1.0f32, 0.0f32, state.left[1] > 0.2, 0u8),
+                    (1.0, 2.0, state.left[1] < -0.2, 1),
+                    (0.0, 1.0, state.left[0] < -0.2, 2),
+                    (2.0, 1.0, state.left[0] > 0.2, 3),
+                ];
+                for (gx, gy, active, dir) in arms {
+                    let ax = jx + gx * cell + gap * 0.5;
+                    let ay = jy + gy * cell + gap * 0.5;
+                    ui.rounded(ax, ay, arm, arm, pad_r, if active { act_fill } else { idle_fill });
+                    ui.stroke_rounded(ax, ay, arm, arm, pad_r, if active { 1.6 } else { 1.2 }, if active { act_stroke } else { idle_stroke });
+                    let mid_x = ax + arm * 0.5;
+                    let mid_y = ay + arm * 0.5;
+                    let step_t = (arm * 0.055).clamp(1.4, 2.8);
+                    let ac = if active { arrow_act } else { arrow_idle };
+                    for s in 0..4u8 {
+                        let k = f32::from(s);
+                        let span = (4.0 - k) * step_t * 1.45;
+                        match dir {
+                            0 => ui.fill(mid_x - span * 0.5, mid_y + (1.5 - k) * step_t, span, step_t, ac),
+                            1 => ui.fill(mid_x - span * 0.5, mid_y + (k - 2.5) * step_t, span, step_t, ac),
+                            2 => ui.fill(mid_x + (1.5 - k) * step_t, mid_y - span * 0.5, step_t, span, ac),
+                            _ => ui.fill(mid_x + (k - 2.5) * step_t, mid_y - span * 0.5, step_t, span, ac),
+                        }
+                    }
+                }
+            } else {
             let base_fill = color::with_alpha(js.base_color, js.base_opacity * alpha);
             let base_stroke = color::with_alpha(js.base_stroke_color, js.base_opacity * alpha);
             let br = (side * (js.base_roundness / 100.0)).clamp(0.0, side * 0.5);
@@ -1510,6 +1556,7 @@ pub fn draw_goy_hud(
             }
             if js.stick_stroke > 0.1 && (stick_stroke >> 24) > 0 {
                 ui.stroke_rounded(kx, ky, kside, kside, kr, js.stick_stroke, stick_stroke);
+            }
             }
         }
     }
@@ -1666,16 +1713,18 @@ fn draw_mcpe_custom_plate(
     );
 }
 
+const MOJO_DRAWER_CONTENT_H: f32 = 778.0;
+
 fn hub_metrics(w: f32, h: f32) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32) {
-    let dw = (w - 16.0).clamp(352.0, 610.0);
-    let dh = (h - 12.0).clamp(264.0, 420.0);
-    let dx = (w - dw) * 0.5;
-    let dy = (h - dh) * 0.5;
-    let side_w = (dw * 0.25).clamp(114.0, 148.0);
-    let cx = dx + side_w + 16.0;
-    let cw = dw - side_w - 32.0;
-    let body_top = dy + 54.0;
-    let body_h = (dh - 64.0).max(160.0);
+    let dw = (w * 0.34).clamp(236.0, 286.0).min((w - 28.0).max(200.0));
+    let dh = h;
+    let dx = w - dw;
+    let dy = 0.0;
+    let side_w = 0.0;
+    let cx = dx + 12.0;
+    let cw = (dw - 24.0).max(160.0);
+    let body_top = 48.0;
+    let body_h = (dh - 54.0).max(120.0);
     (dw, dh, dx, dy, side_w, cx, cw, body_top, body_h)
 }
 
@@ -1741,7 +1790,7 @@ impl TouchUi {
         let (btn_w, btn_h) = if settings.control_style == ControlStyle::Mcpe {
             (44.0, 36.0)
         } else {
-            (48.0, 42.0)
+            (38.0, 38.0)
         };
         let max_btn_x = (w - btn_w - 4.0).max(4.0);
         let max_btn_y = (h - btn_h - 4.0).max(4.0);
@@ -1847,12 +1896,12 @@ impl TouchUi {
             }
         }
 
-        // Handle ongoing virtual-mouse-speed slider drag on Tab 0 or Tab 2
+        // Handle ongoing virtual-mouse-speed slider drag
         if self.mouse_speed_dragging {
             match phase {
                 TouchPhase::Moved => {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
+                    let sl_x = cx + 10.0;
+                    let sl_w = (cw - 20.0).max(40.0);
                     let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
                     return Some(InGameMenuAction::SetVirtualMouseSpeed(0.25 + t * 2.75));
                 }
@@ -1898,12 +1947,12 @@ impl TouchUi {
             }
         }
 
-        // Handle ongoing global-button-scale slider drag on Tab 3
+        // Handle ongoing global-button-scale slider drag
         if self.button_scale_dragging {
             match phase {
                 TouchPhase::Moved => {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
+                    let sl_x = cx + 10.0;
+                    let sl_w = (cw - 20.0).max(40.0);
                     let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
                     return Some(InGameMenuAction::SetButtonScale(0.50 + t * 1.50));
                 }
@@ -2266,376 +2315,136 @@ impl TouchUi {
             return Some(InGameMenuAction::Close);
         }
 
-        // 3. Main Horizon Control Hub Dialog
+        // 3. MojoLauncher-style Right-Side Settings Drawer
+        let _ = (side_w, content_pane);
+        let max_scroll = (MOJO_DRAWER_CONTENT_H - body_h).max(0.0);
+        self.hub_max_scroll.set(max_scroll);
+        let cur_scroll = self.hub_scroll.clamp(0.0, max_scroll);
+        let body_y = body_top - cur_scroll;
+        let close_rect = [dx + dw - 38.0, dy + 8.0, 30.0, 30.0];
+        let sl_x = cx + 10.0;
+        let sl_w = (cw - 20.0).max(40.0);
+        let clear_drags = |this: &mut Self| {
+            this.resolution_scale_dragging = false;
+            this.sensitivity_dragging = false;
+            this.pointer_size_dragging = false;
+            this.mouse_speed_dragging = false;
+            this.gyro_sensitivity_dragging = false;
+            this.button_scale_dragging = false;
+            this.hub_scroll_drag = None;
+        };
+
         if phase == TouchPhase::Started {
-            if !inside([dx, dy, dw, dh]) || inside([dx + dw - 76.0, dy + 10.0, 64.0, 30.0]) {
+            if !inside([dx, dy, dw, dh]) || inside(close_rect) {
                 self.floating_menu = false;
-                self.resolution_scale_dragging = false;
-                self.sensitivity_dragging = false;
-                self.pointer_size_dragging = false;
-                self.mouse_speed_dragging = false;
-                self.gyro_sensitivity_dragging = false;
-                self.button_scale_dragging = false;
+                clear_drags(self);
                 self.custom_input_picker = crate::touch::PickerStep::None;
-                self.custom_kb_drag = None;
-                self.hub_scroll_drag = None;
                 return Some(InGameMenuAction::Close);
             }
-
-            // Left Sidebar Category Tabs (Recommended, Controls, Aiming, Buttons, Advanced)
-            let tab_start_y = dy + 54.0;
-            for ti in 0..5u8 {
-                let ty = tab_start_y + ti as f32 * 39.0;
-                if inside([dx + 10.0, ty, side_w - 16.0, 35.0]) {
-                    if self.hub_tab != ti {
-                        self.hub_tab = ti;
-                        self.hub_scroll = 0.0;
-                        self.tab_anim.set(0.0);
-                        self.last_anim_tick.set(None);
-                    }
-                    return Some(InGameMenuAction::Close);
-                }
-            }
-
-            // Check if touch started on sliders or quick chips in Tab 0 (Recommended)
-            if self.hub_tab == 0 && inside(content_pane) {
-                let body_y = body_top - self.hub_scroll;
-                let res_card_y = body_y + 18.0;
-                let chip_y = res_card_y + 48.0;
-                let chip_gap = 6.0;
-                let chip_w = (cw - 28.0 - chip_gap * 4.0) / 5.0;
-                for (ci, pct) in [50u32, 65, 75, 85, 100].into_iter().enumerate() {
-                    let rx = cx + 14.0 + ci as f32 * (chip_w + chip_gap);
-                    if inside([rx, chip_y, chip_w, 26.0]) {
-                        return Some(InGameMenuAction::SetResolutionScale(pct));
-                    }
-                }
-                if inside([cx, res_card_y, cw, 47.0]) {
-                    self.resolution_scale_dragging = true;
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    let pct = (((25.0 + t * 75.0) / 5.0).round() as u32 * 5).clamp(25, 100);
-                    return Some(InGameMenuAction::SetResolutionScale(pct));
-                }
-                let sens_card_y = body_y + 118.0;
-                if inside([cx, sens_card_y, cw, 50.0]) {
+            if inside([cx - 2.0, body_top, cw + 4.0, body_h]) {
+                // Direct slider track grab starts drag immediately without triggering scroll.
+                if inside([sl_x - 6.0, body_y + 382.0, sl_w + 12.0, 24.0]) {
                     self.sensitivity_dragging = true;
-                    let sl_x = cx + 10.0;
-                    let sl_w = (cw - 20.0).max(40.0);
                     let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    let sens = (0.10 + t * 2.90).clamp(0.10, 3.00);
-                    return Some(InGameMenuAction::SetTouchSensitivity(sens));
+                    return Some(InGameMenuAction::SetTouchSensitivity((0.10 + t * 2.90).clamp(0.10, 3.00)));
                 }
-                let spd_card_y = body_y + 230.0;
-                if inside([cx, spd_card_y, cw, 50.0]) {
+                if inside([sl_x - 6.0, body_y + 432.0, sl_w + 12.0, 24.0]) {
                     self.mouse_speed_dragging = true;
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
                     let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
                     return Some(InGameMenuAction::SetVirtualMouseSpeed(0.25 + t * 2.75));
                 }
-            }
-
-            // Check if touch started on the Sensitivity slider card in Tab 1 (Controls)
-            if self.hub_tab == 1 && inside(content_pane) {
-                let body_y = body_top - self.hub_scroll;
-                let sens_card_y = body_y + 148.0;
-                let track_r = [cx, sens_card_y, cw, 50.0];
-                if inside(track_r) {
-                    self.sensitivity_dragging = true;
-                    let sl_x = cx + 10.0;
-                    let sl_w = (cw - 20.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    let sens = (0.10 + t * 2.90).clamp(0.10, 3.00);
-                    return Some(InGameMenuAction::SetTouchSensitivity(sens));
-                }
-            }
-
-            // Check if touch started on the Virtual Mouse Speed or Pointer Size slider tracks in Tab 2 (Aiming)
-            if self.hub_tab == 2 && inside(content_pane) {
-                let body_y = body_top - self.hub_scroll;
-                let spd_card_y = body_y + 180.0;
-                if inside([cx, spd_card_y, cw, 50.0]) {
-                    self.mouse_speed_dragging = true;
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetVirtualMouseSpeed(0.25 + t * 2.75));
-                }
-                let size_card_y = body_y + 238.0;
-                if inside([cx, size_card_y, cw, 50.0]) {
-                    self.pointer_size_dragging = true;
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetVirtualMousePointerSize(0.5 + t * 1.5));
-                }
-                let gyro_card_y = body_y + 350.0;
-                if inside([cx, gyro_card_y, cw, 50.0]) {
-                    self.gyro_sensitivity_dragging = true;
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetGyroSensitivity(0.10 + t * 2.90));
-                }
-            }
-
-            // Check if touch started on the Global Button Scale slider track in Tab 3 (Buttons)
-            if self.hub_tab == 3 && inside(content_pane) {
-                let body_y = body_top - self.hub_scroll;
-                let scale_card_y = body_y + 18.0;
-                if inside([cx, scale_card_y, cw, 50.0]) {
+                if inside([sl_x - 6.0, body_y + 482.0, sl_w + 12.0, 24.0]) {
                     self.button_scale_dragging = true;
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
                     let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
                     return Some(InGameMenuAction::SetButtonScale(0.50 + t * 1.50));
                 }
-            }
-
-            // Start scroll-or-tap tracking inside the right content pane
-            if inside(content_pane) && self.hub_max_scroll.get() > 2.0 {
                 self.hub_scroll_drag = Some((id, p[1], self.hub_scroll, false));
-                return Some(InGameMenuAction::Close);
             }
-        }
-
-        // Rows activate on release only: pressing and releasing both used to run the row,
-        // so switches toggled twice per tap and snapped back as if they had to be held.
-        let activate = phase == TouchPhase::Ended && self.hub_scroll_drag.is_none();
-        if !activate || !inside(content_pane) {
             return Some(InGameMenuAction::Close);
         }
 
-        let body_y = body_top - self.hub_scroll;
-        match self.hub_tab {
-            0 => {
-                // Tab 0: Recommended (Real-Time Resolution, Fast Sensitivity, Virtual Mouse, Quick Controls & Animations)
-                let res_y = body_y + 18.0;
-                let chip_y = res_y + 48.0;
-                let chip_gap = 6.0;
-                let chip_w = (cw - 28.0 - chip_gap * 4.0) / 5.0;
-                for (ci, pct) in [50u32, 65, 75, 85, 100].into_iter().enumerate() {
-                    let rx = cx + 14.0 + ci as f32 * (chip_w + chip_gap);
-                    if inside([rx, chip_y, chip_w, 24.0]) {
-                        return Some(InGameMenuAction::SetResolutionScale(pct));
-                    }
-                }
-                if inside([cx, res_y, cw, 46.0]) {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    let pct = (25.0 + t * 75.0).round() as u32;
-                    return Some(InGameMenuAction::SetResolutionScale(pct.clamp(25, 100)));
-                }
-                let sens_y = body_y + 118.0;
-                if inside([cx, sens_y, cw, 50.0]) {
-                    let sl_x = cx + 10.0;
-                    let sl_w = (cw - 20.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    let sens = (0.10 + t * 2.90).clamp(0.10, 3.00);
-                    return Some(InGameMenuAction::SetTouchSensitivity(sens));
-                }
-                let vmouse_y = body_y + 176.0;
-                if inside([cx, vmouse_y, cw, 46.0]) {
-                    return Some(InGameMenuAction::ToggleVirtualMouse);
-                }
-                let spd_y = body_y + 230.0;
-                if inside([cx, spd_y, cw, 50.0]) {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetVirtualMouseSpeed(0.25 + t * 2.75));
-                }
-                let act_y = body_y + 288.0;
-                let half_w = (cw - 10.0) * 0.5;
-                if inside([cx, act_y, half_w, 44.0]) {
-                    let next_style = if settings.control_style == ControlStyle::Mcpe {
-                        ControlStyle::GoyControl
-                    } else {
-                        ControlStyle::Mcpe
-                    };
-                    return Some(InGameMenuAction::SetControlStyle(next_style));
-                }
-                if inside([cx + half_w + 10.0, act_y, half_w, 44.0]) {
+        if phase == TouchPhase::Ended && self.hub_scroll_drag.is_none() && inside([cx, body_top, cw, body_h]) {
+            if inside([cx, body_y + 0.0, cw, 36.0]) {
+                self.floating_menu = false;
+                clear_drags(self);
+                return Some(InGameMenuAction::OpenKeyboard);
+            }
+            if inside([cx, body_y + 42.0, cw, 36.0]) {
+                return Some(InGameMenuAction::ToggleVirtualMouse);
+            }
+            if inside([cx, body_y + 84.0, cw, 36.0]) {
+                self.floating_menu = false;
+                clear_drags(self);
+                return Some(InGameMenuAction::OpenControlEditor);
+            }
+            if inside([cx, body_y + 126.0, cw, 36.0]) {
+                self.refresh_presets_cache(settings.control_style);
+                self.presets_modal_open = true;
+                return Some(InGameMenuAction::Close);
+            }
+            let half = (cw - 6.0) * 0.5;
+            if inside([cx, body_y + 184.0, half, 30.0]) {
+                return Some(InGameMenuAction::SetControlStyle(ControlStyle::GoyControl));
+            }
+            if inside([cx + half + 6.0, body_y + 184.0, half, 30.0]) {
+                return Some(InGameMenuAction::SetControlStyle(ControlStyle::Mcpe));
+            }
+            if inside([cx, body_y + 220.0, cw, 32.0]) {
+                return Some(InGameMenuAction::CycleMovementMode);
+            }
+            let kw = (cw - 15.0) * 0.25;
+            let quick = [KeyCode::Escape, KeyCode::F3, KeyCode::F5, KeyCode::F1];
+            for (i, key) in quick.iter().enumerate() {
+                let rx = cx + i as f32 * (kw + 5.0);
+                if inside([rx, body_y + 272.0, kw, 30.0]) {
                     self.floating_menu = false;
-                    return Some(InGameMenuAction::OpenControlEditor);
-                }
-                let send_y = body_y + 340.0;
-                if inside([cx, send_y, cw, 44.0]) {
-                    self.custom_input_picker =
-                        crate::touch::PickerStep::AskInputType { event_slot: 0 };
-                    return Some(InGameMenuAction::Close);
-                }
-                let anim_y = body_y + 392.0;
-                if inside([cx, anim_y, cw, 46.0]) {
-                    return Some(InGameMenuAction::ToggleGameAnimations);
+                    clear_drags(self);
+                    return Some(InGameMenuAction::TriggerKey(*key));
                 }
             }
-            1 => {
-                // Tab 1: Controls
-                let mode_y = body_y + 18.0;
-                let half_w = (cw - 10.0) * 0.5;
-                if inside([cx, mode_y, half_w, 46.0]) {
-                    return Some(InGameMenuAction::SetControlStyle(ControlStyle::Mcpe));
-                }
-                if inside([cx + half_w + 10.0, mode_y, half_w, 46.0]) {
-                    return Some(InGameMenuAction::SetControlStyle(ControlStyle::GoyControl));
-                }
-
-                // Customize Controls | Control Presets
-                let act_y = body_y + 84.0;
-                if inside([cx, act_y, half_w, 44.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::OpenControlEditor);
-                }
-                if inside([cx + half_w + 10.0, act_y, half_w, 44.0]) {
-                    self.refresh_presets_cache(settings.control_style);
-                    self.presets_modal_open = true;
-                    return Some(InGameMenuAction::Close);
-                }
-
-                // Sensitivity Slider card (y = body_y + 148.0, h = 50.0)
-                let sens_y = body_y + 148.0;
-                if inside([cx, sens_y, cw, 50.0]) {
-                    let sl_x = cx + 10.0;
-                    let sl_w = (cw - 20.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    let sens = (0.10 + t * 2.90).clamp(0.10, 3.00);
-                    return Some(InGameMenuAction::SetTouchSensitivity(sens));
-                }
-
-                // Authoritative Virtual Mouse Toggle (y = body_y + 206.0, h = 46.0)
-                let vmouse_y = body_y + 206.0;
-                if inside([cx, vmouse_y, cw, 46.0]) {
-                    return Some(InGameMenuAction::ToggleVirtualMouse);
-                }
-
-                // Invert Y-Axis (y = body_y + 260.0, h = 46.0)
-                let inv_y = body_y + 260.0;
-                if inside([cx, inv_y, cw, 46.0]) {
-                    return Some(InGameMenuAction::ToggleInvertY);
-                }
-
-                // Split Touch (Aim & Look) (y = body_y + 314.0, h = 46.0)
-                let spl_y = body_y + 314.0;
-                if inside([cx, spl_y, cw, 46.0]) {
-                    return Some(InGameMenuAction::ToggleSplitTouch);
+            if inside([cx, body_y + 308.0, cw, 32.0]) {
+                self.custom_input_picker = crate::touch::PickerStep::AskInputType { event_slot: 0 };
+                return Some(InGameMenuAction::Close);
+            }
+            // Mouse speed +/- precision steppers on top-right of Mouse Speed card
+            let step_y = body_y + 414.0;
+            if inside([cx + cw - 48.0, step_y, 20.0, 18.0]) {
+                return Some(InGameMenuAction::StepVirtualMouseSpeed(-1));
+            }
+            if inside([cx + cw - 24.0, step_y, 20.0, 18.0]) {
+                return Some(InGameMenuAction::StepVirtualMouseSpeed(1));
+            }
+            // 3D Resolution chips
+            let res_opts = [50u32, 65, 75, 85, 100];
+            let rw = (cw - 16.0 - 16.0) / res_opts.len() as f32;
+            for (i, pct) in res_opts.iter().enumerate() {
+                let rx = cx + 8.0 + i as f32 * (rw + 4.0);
+                if inside([rx, body_y + 532.0, rw, 24.0]) {
+                    return Some(InGameMenuAction::SetResolutionScale(*pct));
                 }
             }
-            2 => {
-                // Tab 2: Aiming, Camera & Virtual Mouse
-                let row_h = 46.0;
-                let step = 54.0;
-                let r0 = [cx, body_y + 18.0, cw, row_h]; // Movement & Aim Mode
-                let r1 = [cx, body_y + 18.0 + step, cw, row_h]; // Joystick Active Zone
-                let r2 = [cx, body_y + 18.0 + step * 2.0, cw, row_h]; // Virtual Mouse Toggle
-                let spd_card = [cx, body_y + 180.0, cw, 50.0]; // Virtual Mouse Speed slider
-                let size_card = [cx, body_y + 238.0, cw, 50.0]; // Pointer Size slider
-                let r4 = [cx, body_y + 296.0, cw, row_h]; // Gyroscope Aiming
-                let _r5 = [cx, body_y + 350.0, cw, row_h]; // Gyro Sensitivity
-                if inside(r0) {
-                    return Some(InGameMenuAction::CycleMovementMode);
-                }
-                if inside(r1) {
-                    return Some(InGameMenuAction::CycleJoystickArea);
-                }
-                if inside(r2) {
-                    return Some(InGameMenuAction::ToggleVirtualMouse);
-                }
-                if inside(spd_card) {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetVirtualMouseSpeed(0.25 + t * 2.75));
-                }
-                if inside(size_card) {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetVirtualMousePointerSize(0.5 + t * 1.5));
-                }
-                if inside(r4) {
-                    return Some(InGameMenuAction::ToggleGyro);
-                }
-                if inside([cx, body_y + 350.0, cw, 50.0]) {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetGyroSensitivity(0.10 + t * 2.90));
-                }
+            if inside([cx, body_y + 568.0, cw, 34.0]) {
+                return Some(InGameMenuAction::ToggleGyro);
             }
-            3 => {
-                // Tab 3: Buttons & Layout Options
-                let row_h = 46.0;
-                let step = 54.0;
-                let scale_y = body_y + 18.0;
-                if inside([cx, scale_y, cw, 50.0]) {
-                    let sl_x = cx + 14.0;
-                    let sl_w = (cw - 28.0).max(40.0);
-                    let t = ((p[0] - sl_x) / sl_w).clamp(0.0, 1.0);
-                    return Some(InGameMenuAction::SetButtonScale(0.50 + t * 1.50));
-                }
-                if inside([cx, body_y + 18.0 + step, cw, row_h]) {
-                    return Some(InGameMenuAction::ToggleLeftHanded);
-                }
-                if inside([cx, body_y + 18.0 + step * 2.0, cw, row_h]) {
-                    return Some(InGameMenuAction::ToggleSprintMode);
-                }
-                if inside([cx, body_y + 18.0 + step * 3.0, cw, row_h]) {
-                    return Some(InGameMenuAction::ToggleInventoryControls);
-                }
+            if inside([cx, body_y + 608.0, cw, 34.0]) {
+                return Some(InGameMenuAction::ToggleSprintMode);
             }
-            _ => {
-                // Tab 3: Advanced & Quick Actions
-                let row_h = 46.0;
-                let step = 54.0;
-                if inside([cx, body_y + 18.0, cw, row_h]) {
-                    return Some(InGameMenuAction::ToggleVibrate);
-                }
-                if inside([cx, body_y + 18.0 + step, cw, row_h]) {
-                    return Some(InGameMenuAction::ToggleAutoJump);
-                }
-                if inside([cx, body_y + 18.0 + step * 2.0, cw, row_h]) {
-                    return Some(InGameMenuAction::PresetVisibilityAll);
-                }
-                let ky = body_y + 198.0;
-                let kw = (cw - 25.0) / 6.0;
-                let quick = [
-                    KeyCode::F1,
-                    KeyCode::F3,
-                    KeyCode::F5,
-                    KeyCode::KeyE,
-                    KeyCode::KeyT,
-                ];
-                for (i, key) in quick.iter().enumerate() {
-                    let rx = cx + i as f32 * (kw + 5.0);
-                    if inside([rx, ky, kw, 36.0]) {
-                        self.floating_menu = false;
-                        return Some(InGameMenuAction::TriggerKey(*key));
-                    }
-                }
-                if inside([cx + 5.0 * (kw + 5.0), ky, kw, 36.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::OpenKeyboard);
-                }
-                let send_y = body_y + 244.0;
-                if inside([cx, send_y, cw, 40.0]) {
-                    self.custom_input_picker =
-                        crate::touch::PickerStep::AskInputType { event_slot: 0 };
-                    return Some(InGameMenuAction::Close);
-                }
-                let sys_y = body_y + 292.0;
-                let half = (cw - 10.0) * 0.5;
-                if inside([cx, sys_y, half, 38.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::ForceKill);
-                }
-                if inside([cx + half + 10.0, sys_y, half, 38.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::OpenLogs);
-                }
+            if inside([cx, body_y + 648.0, cw, 34.0]) {
+                return Some(InGameMenuAction::ToggleLeftHanded);
+            }
+            if inside([cx, body_y + 688.0, cw, 34.0]) {
+                return Some(InGameMenuAction::ApplyPreset("default"));
+            }
+            let fhalf = (cw - 6.0) * 0.5;
+            if inside([cx, body_y + 730.0, fhalf, 34.0]) {
+                self.floating_menu = false;
+                clear_drags(self);
+                return Some(InGameMenuAction::OpenLogs);
+            }
+            if inside([cx + fhalf + 6.0, body_y + 730.0, fhalf, 34.0]) {
+                self.floating_menu = false;
+                clear_drags(self);
+                return Some(InGameMenuAction::ForceKill);
             }
         }
 
@@ -2659,22 +2468,20 @@ impl TouchUi {
         }
         let mut ui = Ui::mobile(a, b, (0.0, 0.0));
         let (w, h) = (ui.w, ui.h);
-        let (open_t, tab_t) = self.step_animations();
+        let (open_t, _tab_t) = self.step_animations();
         let open_ease = 1.0 - (1.0 - open_t).powi(3);
-        let tab_ease = 1.0 - (1.0 - tab_t).powi(3);
 
-        let theme = crate::ui_theme::active_theme();
-        let surface_bg = theme.bg_solid;
-        let sidebar_bg = theme.sidebar_bg;
-        let card_bg = theme.surface;
-        let card_sel = theme.surface_selected;
-        let border_c = theme.border;
-        let accent = theme.accent;
-        let accent_hi = theme.accent;
-        let accent_fg = theme.accent_text;
-        let text_c = theme.text_primary;
-        let muted_c = theme.text_muted;
-        let danger_c = theme.danger;
+        let _theme = crate::ui_theme::active_theme();
+        let surface_bg = color::hex(0x090F1A, 240);
+        let card_bg = color::hex(0x111B2D, 232);
+        let card_sel = color::hex(0x152B46, 244);
+        let border_c = color::hex(0x22344E, 225);
+        let accent = color::hex(0x38BDF8, 255);
+        let accent_hi = color::hex(0x7DD3FC, 255);
+        let accent_fg = color::hex(0x06111F, 255);
+        let text_c = color::hex(0xF1F5F9, 255);
+        let muted_c = color::hex(0x94A3B8, 255);
+        let danger_c = color::hex(0xEF4444, 255);
 
         let bubble_alpha = if self.floating_menu {
             1.0
@@ -2737,28 +2544,33 @@ impl TouchUi {
                     ui.fill(dx_i, dot_y, dot_sz, dot_sz, dot_fg);
                 }
             } else {
-                let btn_w = 48.0;
-                let btn_h = 42.0;
+                // Compact translucent MojoLauncher-style settings gear button
+                let btn_w = 38.0;
+                let btn_h = 38.0;
                 let btn_x =
-                    (settings.floating_menu_pos[0] * w).clamp(6.0, (w - btn_w - 6.0).max(6.0));
+                    (settings.floating_menu_pos[0] * w).clamp(4.0, (w - btn_w - 4.0).max(4.0));
                 let btn_y =
                     (settings.floating_menu_pos[1] * h).clamp(4.0, (h - btn_h - 4.0).max(4.0));
                 ui.rounded(
-                    btn_x + 1.5,
-                    btn_y + 3.0,
+                    btn_x + 1.0,
+                    btn_y + 2.0,
                     btn_w,
                     btn_h,
-                    14.0,
-                    rgba(0, 0, 0, (135.0 * bubble_alpha).round() as u8),
+                    10.0,
+                    rgba(0, 0, 0, (105.0 * bubble_alpha).round() as u8),
                 );
                 ui.rounded(
                     btn_x,
                     btn_y,
                     btn_w,
                     btn_h,
-                    14.0,
+                    10.0,
                     color::with_alpha(
-                        if self.floating_menu { accent } else { card_bg },
+                        if self.floating_menu {
+                            accent
+                        } else {
+                            rgba(14, 19, 27, 168)
+                        },
                         bubble_alpha,
                     ),
                 );
@@ -2767,23 +2579,27 @@ impl TouchUi {
                     btn_y,
                     btn_w,
                     btn_h,
-                    14.0,
-                    1.6,
+                    10.0,
+                    1.3,
                     color::with_alpha(
-                        if self.floating_menu { text_c } else { accent },
+                        if self.floating_menu {
+                            text_c
+                        } else {
+                            rgba(203, 213, 225, 195)
+                        },
                         bubble_alpha,
                     ),
                 );
                 ui.icon(
-                    Icon::MenuEquals,
-                    btn_x + (btn_w - 22.0) * 0.5,
-                    btn_y + (btn_h - 22.0) * 0.5,
-                    22.0,
+                    Icon::Gear,
+                    btn_x + (btn_w - 20.0) * 0.5,
+                    btn_y + (btn_h - 20.0) * 0.5,
+                    20.0,
                     color::with_alpha(
                         if self.floating_menu {
                             accent_fg
                         } else {
-                            accent_hi
+                            text_c
                         },
                         bubble_alpha,
                     ),
@@ -2796,1041 +2612,172 @@ impl TouchUi {
             return;
         }
 
-        // Backdrop scrim & Modal Shell with expressive entrance slide
-        let scrim_a = (185.0 * open_ease.clamp(0.35, 1.0)).round() as u8;
-        ui.fill(0.0, 0.0, w, h, rgba(6, 5, 14, scrim_a));
-        let (dw, dh, dx, dy_base, side_w, cx, cw, body_top_base, body_h) = hub_metrics(w, h);
-        let slide_y = (1.0 - open_ease) * 18.0;
-        let dy = dy_base + slide_y;
-        let body_top = body_top_base + slide_y;
+        // Subtle backdrop scrim + MojoLauncher-style sliding right drawer
+        let scrim_a = (130.0 * open_ease.clamp(0.3, 1.0)).round() as u8;
+        ui.fill(0.0, 0.0, w, h, rgba(4, 8, 15, scrim_a));
+        let (dw, dh, dx_base, dy, _side_w, _cx_base, cw, body_top, body_h) = hub_metrics(w, h);
+        let dx = dx_base + (1.0 - open_ease) * dw;
+        let cx = dx + 12.0;
 
-        ui.rounded(dx + 2.0, dy + 6.0, dw, dh, 12.0, rgba(0, 0, 0, 185));
-        ui.rounded(dx, dy, dw, dh, 12.0, surface_bg);
+        ui.fill(dx - 3.0, dy, 3.0, dh, rgba(0, 0, 0, 110));
+        ui.fill(dx, dy, dw, dh, surface_bg);
+        ui.fill(dx, dy, 1.2, dh, border_c);
 
-        // Left Sidebar Background & Crisp 2px Dividers
-        ui.rounded(dx + 2.0, dy + 48.0, side_w, dh - 50.0, 8.0, sidebar_bg);
-        ui.fill(dx + side_w, dy + 48.0, 2.0, dh - 48.0, border_c);
-        ui.fill(dx, dy + 46.0, dw, 2.0, border_c);
-        ui.stroke_rounded(dx, dy, dw, dh, 12.0, 2.0, border_c);
+        // Header
+        ui.icon(Icon::Gear, dx + 12.0, dy + 14.0, 18.0, accent);
+        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Mojo Controls");
+        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, muted_c, "RustX Launcher");
+        let close_x = dx + dw - 38.0;
+        ui.rounded(close_x, dy + 8.0, 30.0, 30.0, 8.0, card_bg);
+        ui.border(close_x, dy + 8.0, 30.0, 30.0, 8.0, border_c);
+        ui.icon(Icon::Close, close_x + 7.5, dy + 15.5, 15.0, muted_c);
+        ui.fill(dx + 10.0, dy + 44.0, dw - 20.0, 1.0, border_c);
 
-        // Top Header Bar with Active Control System Mode Badge
-        ui.rounded(dx + 14.0, dy + 9.0, 30.0, 30.0, 9.0, card_sel);
-        ui.border(dx + 14.0, dy + 9.0, 30.0, 30.0, 9.0, accent);
-        ui.icon(
-            if settings.control_style == ControlStyle::Mcpe {
-                Icon::HorizonLogo
-            } else {
-                Icon::Settings
-            },
-            dx + 20.0,
-            dy + 15.0,
-            18.0,
-            accent_hi,
-        );
-        ui.text(
-            Face::SemiBold,
-            14.5,
-            dx + 52.0,
-            dy + 7.0,
-            text_c,
-            "RustX Control Hub",
-        );
-        ui.text(
-            Face::Regular,
-            10.8,
-            dx + 52.0,
-            dy + 25.0,
-            muted_c,
-            "Touch controls, virtual mouse & HUD layout",
-        );
-
-        // Active Control System Pill Badge in Header
-        let mode_badge_txt = if settings.control_style == ControlStyle::Mcpe {
-            "MCPE Controls"
-        } else {
-            "GoyControl HUD"
-        };
-        let badge_w = 104.0;
-        let badge_r = [dx + dw - 188.0, dy + 11.0, badge_w, 26.0];
-        if badge_r[0] > dx + 220.0 {
-            ui.rounded(
-                badge_r[0], badge_r[1], badge_r[2], badge_r[3], 8.0, card_sel,
-            );
-            ui.border(badge_r[0], badge_r[1], badge_r[2], badge_r[3], 8.0, accent);
-            ui.centered_fit(Face::SemiBold, 9.5, badge_r, accent_hi, mode_badge_txt);
-        }
-
-        // "Done" Button in top-right
-        let done_r = [dx + dw - 76.0, dy + 10.0, 62.0, 28.0];
-        ui.rounded(done_r[0], done_r[1], done_r[2], done_r[3], 9.0, card_bg);
-        ui.border(done_r[0], done_r[1], done_r[2], done_r[3], 9.0, border_c);
-        ui.centered_fit(Face::SemiBold, 11.0, done_r, text_c, "Done");
-
-        // Left Sidebar Navigation Tabs (Recommended, Controls, Aiming, Buttons, Advanced)
-        let tabs: [(Icon, &str); 5] = [
-            (Icon::HorizonLogo, "Recommended"),
-            (Icon::Gamepad, "Controls"),
-            (Icon::Crosshair, "Aiming"),
-            (Icon::MicrosoftGrid, "Buttons"),
-            (Icon::Flask, "Advanced"),
-        ];
-        let tab_start_y = dy + 54.0;
-        for (ti, (ic, lbl)) in tabs.into_iter().enumerate() {
-            let ty = tab_start_y + ti as f32 * 39.0;
-            let active = self.hub_tab == ti as u8;
-            let tr = [dx + 10.0, ty, side_w - 18.0, 34.0];
-            if active {
-                ui.rounded(tr[0], tr[1], tr[2], tr[3], 7.0, accent);
-                ui.stroke_rounded(tr[0], tr[1], tr[2], tr[3], 7.0, 2.0, color::with_alpha(text_c, 0.25));
-                ui.rounded(tr[0] - 4.0, tr[1] + 6.0, 3.0, 22.0, 1.5, accent_hi);
-            }
-            let fg = if active { theme.on_accent } else { muted_c };
-            ui.icon(ic, tr[0] + 9.0, tr[1] + 9.0, 15.0, fg);
-            ui.text(
-                if active { Face::SemiBold } else { Face::Medium },
-                11.5,
-                tr[0] + 29.0,
-                tr[1] + 7.0,
-                fg,
-                lbl,
-            );
-        }
-
-        // Scrollable Right Content Panel with scissor clip and tab transition slide
-        let tab_slide = (1.0 - tab_ease) * 14.0;
-        let content_height = match self.hub_tab {
-            0 => 446.0,
-            1 => 368.0,
-            2 => 410.0,
-            3 => 242.0,
-            _ => 340.0,
-        };
+        let content_height = MOJO_DRAWER_CONTENT_H;
         let max_scroll = (content_height - body_h).max(0.0);
         self.hub_max_scroll.set(max_scroll);
         let cur_scroll = self.hub_scroll.clamp(0.0, max_scroll);
-        let body_y = body_top - cur_scroll + tab_slide;
+        let body_y = body_top - cur_scroll;
 
-        ui.set_clip(Some([cx - 2.0, body_top, cw + 4.0, body_h]));
+        ui.set_clip(Some([dx + 4.0, body_top, dw - 8.0, body_h]));
 
-        let draw_toggle_row = |ui: &mut Ui<'_>,
-                               ry: f32,
-                               title: &str,
-                               sub: &str,
-                               on: Option<bool>,
-                               right_badge: Option<&str>| {
-            let row_h = 46.0;
-            ui.rounded(cx, ry, cw, row_h, 8.0, card_bg);
-            ui.stroke_rounded(cx, ry, cw, row_h, 8.0, 2.0, border_c);
-            ui.text(Face::SemiBold, 12.2, cx + 14.0, ry + 5.0, text_c, title);
-            ui.text(Face::Regular, 10.5, cx + 14.0, ry + 24.0, muted_c, sub);
-            if let Some(state) = on {
-                ui.m3_switch(cx + cw - 62.0, ry + 9.0, state);
-            } else if let Some(badge) = right_badge {
-                let bw = 64.0;
-                let bx = cx + cw - bw - 10.0;
-                let by = ry + 10.0;
-                ui.rounded(bx, by, bw, 26.0, 8.0, card_sel);
-                ui.border(bx, by, bw, 26.0, 8.0, accent);
-                ui.centered_fit(Face::SemiBold, 10.5, [bx, by, bw, 26.0], accent_hi, badge);
+        let draw_pill = |ui: &mut Ui<'_>, px: f32, py: f32, on: bool| {
+            let pw = 34.0;
+            let ph = 18.0;
+            ui.rounded(px, py, pw, ph, ph * 0.5, if on { accent } else { color::hex(0x1E293B, 255) });
+            ui.border(px, py, pw, ph, ph * 0.5, if on { accent_hi } else { border_c });
+            let kx = if on { px + pw - 15.0 } else { px + 3.0 };
+            ui.rounded(kx, py + 3.0, 12.0, 12.0, 6.0, if on { accent_fg } else { text_c });
+        };
+        let draw_action_row = |ui: &mut Ui<'_>, ry: f32, rh: f32, icon: Option<Icon>, label: &str, right: Option<&str>, toggle: Option<bool>| {
+            let on = toggle.unwrap_or(false);
+            ui.rounded(cx, ry, cw, rh, 8.0, if on { card_sel } else { card_bg });
+            ui.border(cx, ry, cw, rh, 8.0, if on { accent } else { border_c });
+            let tx = if let Some(ic) = icon {
+                ui.icon(ic, cx + 10.0, ry + (rh - 15.0) * 0.5, 15.0, if on { accent_hi } else { accent });
+                cx + 31.0
             } else {
-                ui.text(
-                    Face::SemiBold,
-                    14.0,
-                    cx + cw - 20.0,
-                    ry + 12.0,
-                    accent_hi,
-                    "›",
-                );
+                cx + 11.0
+            };
+            ui.text_clipped(
+                Face::SemiBold,
+                11.0,
+                tx,
+                ry + (rh - 12.0) * 0.5,
+                cw - (tx - cx) - if right.is_some() { 82.0 } else { 54.0 },
+                text_c,
+                label,
+            );
+            if let Some(state) = toggle {
+                draw_pill(ui, cx + cw - 44.0, ry + (rh - 18.0) * 0.5, state);
+            } else if let Some(val) = right {
+                ui.text_clipped(Face::Regular, 9.6, cx + cw - 76.0, ry + (rh - 10.0) * 0.5, 66.0, muted_c, val);
+            } else {
+                ui.icon(Icon::ArrowRight, cx + cw - 20.0, ry + (rh - 12.0) * 0.5, 12.0, muted_c);
             }
         };
+        let draw_slider = |ui: &mut Ui<'_>, ry: f32, label: &str, val_str: &str, t: f32, extra_right_pad: f32| {
+            let rh = 44.0;
+            ui.rounded(cx, ry, cw, rh, 8.0, card_bg);
+            ui.border(cx, ry, cw, rh, 8.0, border_c);
+            ui.text(Face::SemiBold, 10.4, cx + 10.0, ry + 6.0, text_c, label);
+            ui.text(Face::SemiBold, 10.2, cx + cw - 44.0 - extra_right_pad, ry + 6.0, accent_hi, val_str);
+            let sl_x = cx + 10.0;
+            let sl_w = (cw - 20.0).max(40.0);
+            let sl_y = ry + 30.0;
+            let tc = t.clamp(0.0, 1.0);
+            ui.rounded(sl_x, sl_y, sl_w, 4.0, 2.0, color::hex(0x1E293B, 255));
+            ui.rounded(sl_x, sl_y, (sl_w * tc).max(4.0), 4.0, 2.0, accent);
+            let kx = sl_x + sl_w * tc - 6.0;
+            ui.rounded(kx, sl_y - 4.0, 12.0, 12.0, 6.0, text_c);
+            ui.border(kx, sl_y - 4.0, 12.0, 12.0, 6.0, accent);
+        };
 
-        match self.hub_tab {
-            0 => {
-                // Tab 0: Recommended (Real-Time Resolution, Touch Sensitivity, Virtual Mouse, Quick Controls & Animations)
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y,
-                    muted_c,
-                    "REAL-TIME 3D RESOLUTION & PERFORMANCE",
-                );
-                let res_y = body_y + 18.0;
-                ui.rounded(cx, res_y, cw, 78.0, 11.0, card_bg);
-                ui.border(cx, res_y, cw, 78.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    res_y + 6.0,
-                    text_c,
-                    "Real-Time 3D Resolution Scale (Zero-Lag)",
-                );
-                let res_pct = settings.resolution_scale_percent.clamp(25, 100);
-                let res_txt = format!("{res_pct}%");
-                let res_pill_w = 52.0;
-                ui.rounded(
-                    cx + cw - res_pill_w - 12.0,
-                    res_y + 6.0,
-                    res_pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - res_pill_w - 12.0,
-                    res_y + 6.0,
-                    res_pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - res_pill_w - 12.0, res_y + 6.0, res_pill_w, 18.0],
-                    accent_hi,
-                    &res_txt,
-                );
-                let r_sl_x = cx + 14.0;
-                let r_sl_w = (cw - 28.0).max(40.0);
-                let r_sl_y = res_y + 32.0;
-                let r_frac = ((res_pct as f32 - 25.0) / 75.0).clamp(0.0, 1.0);
-                ui.rounded(r_sl_x, r_sl_y, r_sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(r_sl_x, r_sl_y, (r_sl_w * r_frac).max(6.0), 6.0, 3.0, accent);
-                let r_thumb_x = r_sl_x + r_sl_w * r_frac;
-                ui.rounded(r_thumb_x - 7.0, r_sl_y - 4.0, 14.0, 14.0, 7.0, accent_hi);
-                ui.border(r_thumb_x - 7.0, r_sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
+        // Primary Mojo actions
+        draw_action_row(&mut ui, body_y + 0.0, 36.0, Some(Icon::Terminal), "Keyboard", None, None);
+        draw_action_row(&mut ui, body_y + 42.0, 36.0, Some(Icon::Crosshair), "Mouse", None, Some(settings.virtual_mouse_enabled));
+        draw_action_row(&mut ui, body_y + 84.0, 36.0, Some(Icon::Pencil), "Custom Controls", None, None);
+        let preset_lbl = if settings.preset_name.trim().is_empty() { "Default" } else { settings.preset_name.as_str() };
+        draw_action_row(&mut ui, body_y + 126.0, 36.0, Some(Icon::Folder), "Load Controls", Some(preset_lbl), None);
 
-                let chip_y = res_y + 48.0;
-                let chip_gap = 6.0;
-                let chip_w = (cw - 28.0 - chip_gap * 4.0) / 5.0;
-                for (ci, pct) in [50u32, 65, 75, 85, 100].into_iter().enumerate() {
-                    let rx = cx + 14.0 + ci as f32 * (chip_w + chip_gap);
-                    let on = (res_pct as i32 - pct as i32).abs() <= 2;
-                    ui.rounded(
-                        rx,
-                        chip_y,
-                        chip_w,
-                        22.0,
-                        7.0,
-                        if on { accent } else { sidebar_bg },
-                    );
-                    if !on {
-                        ui.border(rx, chip_y, chip_w, 22.0, 7.0, border_c);
-                    }
-                    ui.centered_fit(
-                        Face::SemiBold,
-                        9.2,
-                        [rx + 2.0, chip_y, chip_w - 4.0, 22.0],
-                        if on { accent_fg } else { text_c },
-                        &format!("{pct}%"),
-                    );
-                }
-
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y + 102.0,
-                    muted_c,
-                    "FAST AIM, VIRTUAL MOUSE & CONTROLS",
-                );
-                let sens_y = body_y + 118.0;
-                ui.rounded(cx, sens_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, sens_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    sens_y + 6.0,
-                    text_c,
-                    "Touch Look Sensitivity",
-                );
-                let pct_txt = format!("{:.0}%", settings.sensitivity * 100.0);
-                let pill_w = 48.0;
-                ui.rounded(
-                    cx + cw - pill_w - 12.0,
-                    sens_y + 6.0,
-                    pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - pill_w - 12.0,
-                    sens_y + 6.0,
-                    pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - pill_w - 12.0, sens_y + 6.0, pill_w, 18.0],
-                    accent_hi,
-                    &pct_txt,
-                );
-                let sl_x = cx + 14.0;
-                let sl_w = (cw - 28.0).max(40.0);
-                let sl_y = sens_y + 33.0;
-                let frac = ((settings.sensitivity - 0.10) / 2.90).clamp(0.0, 1.0);
-                ui.rounded(sl_x, sl_y, sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(sl_x, sl_y, (sl_w * frac).max(6.0), 6.0, 3.0, accent);
-                let thumb_x = sl_x + sl_w * frac;
-                ui.rounded(thumb_x - 7.0, sl_y - 4.0, 14.0, 14.0, 7.0, accent_hi);
-                ui.border(thumb_x - 7.0, sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 176.0,
-                    "Virtual Mouse Pointer",
-                    "Off by default; enable for desktop pointer in menus & inventory",
-                    Some(settings.virtual_mouse_enabled),
-                    None,
-                );
-
-                let spd_y = body_y + 230.0;
-                ui.rounded(cx, spd_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, spd_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    spd_y + 6.0,
-                    text_c,
-                    "Virtual Mouse Speed",
-                );
-                let spd_pct = format!("{:.0}%", settings.virtual_mouse_sensitivity * 100.0);
-                ui.rounded(
-                    cx + cw - pill_w - 12.0,
-                    spd_y + 6.0,
-                    pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - pill_w - 12.0,
-                    spd_y + 6.0,
-                    pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - pill_w - 12.0, spd_y + 6.0, pill_w, 18.0],
-                    accent_hi,
-                    &spd_pct,
-                );
-                let spd_sl_y = spd_y + 33.0;
-                let spd_frac = ((settings.virtual_mouse_sensitivity - 0.25) / 2.75).clamp(0.0, 1.0);
-                ui.rounded(sl_x, spd_sl_y, sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(sl_x, spd_sl_y, (sl_w * spd_frac).max(6.0), 6.0, 3.0, accent);
-                let spd_thumb_x = sl_x + sl_w * spd_frac;
-                ui.rounded(
-                    spd_thumb_x - 7.0,
-                    spd_sl_y - 4.0,
-                    14.0,
-                    14.0,
-                    7.0,
-                    accent_hi,
-                );
-                ui.border(spd_thumb_x - 7.0, spd_sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-
-                let act_y = body_y + 288.0;
-                let half_w = (cw - 10.0) * 0.5;
-                let sys_sub = format!("Active: {}", settings.control_style.label());
-                for (i, (ic, title, sub)) in [
-                    (Icon::Gamepad, "Switch Control System", sys_sub.as_str()),
-                    (
-                        Icon::MicrosoftGrid,
-                        "Customize Controls",
-                        "Open layout & property studio",
-                    ),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let rx = cx + i as f32 * (half_w + 10.0);
-                    ui.rounded(rx, act_y, half_w, 44.0, 11.0, card_bg);
-                    ui.border(rx, act_y, half_w, 44.0, 11.0, border_c);
-                    ui.rounded(rx + 10.0, act_y + 9.0, 26.0, 26.0, 8.0, card_sel);
-                    ui.icon(ic, rx + 15.0, act_y + 14.0, 16.0, accent_hi);
-                    ui.text(Face::SemiBold, 10.4, rx + 42.0, act_y + 6.0, text_c, title);
-                    ui.text(Face::Regular, 8.6, rx + 42.0, act_y + 23.0, muted_c, sub);
-                }
-
-                let send_y = body_y + 340.0;
-                ui.rounded(cx, send_y, cw, 44.0, 11.0, card_sel);
-                ui.border(cx, send_y, cw, 44.0, 11.0, accent);
-                ui.icon(Icon::Gamepad, cx + 12.0, send_y + 13.0, 18.0, accent_hi);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 38.0,
-                    send_y + 6.0,
-                    text_c,
-                    "Send Key (Keyboard / Mouse / Action)",
-                );
-                ui.text(
-                    Face::Regular,
-                    8.8,
-                    cx + 38.0,
-                    send_y + 23.0,
-                    muted_c,
-                    "Fast access: open 104-key PC keyboard, mouse buttons, scroll & actions",
-                );
-                ui.text(
-                    Face::SemiBold,
-                    13.5,
-                    cx + cw - 18.0,
-                    send_y + 13.0,
-                    accent_hi,
-                    "›",
-                );
-
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 392.0,
-                    "In-Game Animations",
-                    "Animated block textures, view bobbing, FOV transitions & menu motion",
-                    Some(!settings.disable_game_animations),
-                    None,
-                );
-            }
-            1 => {
-                // 1. Control Mode Section
-                ui.text(Face::SemiBold, 10.2, cx, body_y, muted_c, "CONTROL MODE");
-                let mode_y = body_y + 18.0;
-                let half_w = (cw - 10.0) * 0.5;
-                let is_mcpe = settings.control_style == ControlStyle::Mcpe;
-                for (i, (title, sub, sel)) in [
-                    ("MCPE (Default)", "Vanilla touch controls", is_mcpe),
-                    ("GoyControl", "Custom layout & keybinds", !is_mcpe),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let rx = cx + i as f32 * (half_w + 10.0);
-                    ui.rounded(
-                        rx,
-                        mode_y,
-                        half_w,
-                        46.0,
-                        11.0,
-                        if sel { card_sel } else { card_bg },
-                    );
-                    ui.stroke_rounded(
-                        rx,
-                        mode_y,
-                        half_w,
-                        46.0,
-                        11.0,
-                        if sel { 1.6 } else { 1.0 },
-                        if sel { accent } else { border_c },
-                    );
-                    let rad_x = rx + 11.0;
-                    let rad_y = mode_y + 16.0;
-                    ui.stroke_rounded(
-                        rad_x,
-                        rad_y,
-                        14.0,
-                        14.0,
-                        7.0,
-                        1.5,
-                        if sel { accent_hi } else { muted_c },
-                    );
-                    if sel {
-                        ui.rounded(rad_x + 3.5, rad_y + 3.5, 7.0, 7.0, 3.5, accent_hi);
-                    }
-                    ui.text(Face::SemiBold, 11.0, rx + 31.0, mode_y + 7.0, text_c, title);
-                    ui.text(Face::Regular, 9.0, rx + 31.0, mode_y + 25.0, muted_c, sub);
-                }
-
-                // 2. Dynamic System Controls Section
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y + 68.0,
-                    muted_c,
-                    settings.control_style.section_title(),
-                );
-                let act_y = body_y + 84.0;
-                let active_preset_lbl = format!("Preset: {}", settings.preset_name);
-                for (i, (ic, title, sub)) in [
-                    (
-                        Icon::MicrosoftGrid,
-                        "Customize Controls",
-                        "Open layout editor",
-                    ),
-                    (
-                        Icon::Settings,
-                        "Control Presets",
-                        active_preset_lbl.as_str(),
-                    ),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let rx = cx + i as f32 * (half_w + 10.0);
-                    ui.rounded(rx, act_y, half_w, 44.0, 11.0, card_bg);
-                    ui.border(rx, act_y, half_w, 44.0, 11.0, border_c);
-                    ui.rounded(rx + 10.0, act_y + 9.0, 26.0, 26.0, 8.0, card_sel);
-                    ui.icon(ic, rx + 15.0, act_y + 14.0, 16.0, accent_hi);
-                    ui.text(Face::SemiBold, 10.6, rx + 42.0, act_y + 6.0, text_c, title);
-                    ui.text(Face::Regular, 8.8, rx + 42.0, act_y + 23.0, muted_c, sub);
-                    ui.text(
-                        Face::SemiBold,
-                        13.0,
-                        rx + half_w - 14.0,
-                        act_y + 12.0,
-                        muted_c,
-                        "›",
-                    );
-                }
-
-                // 3. Sensitivity Slider Card
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y + 132.0,
-                    muted_c,
-                    "POINTER, CAMERA & AIM",
-                );
-                let sens_y = body_y + 148.0;
-                ui.rounded(cx, sens_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, sens_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    sens_y + 6.0,
-                    text_c,
-                    "Touch Look Sensitivity",
-                );
-                let pct_txt = format!("{:.0}%", settings.sensitivity * 100.0);
-                let pill_w = 48.0;
-                ui.rounded(
-                    cx + cw - pill_w - 12.0,
-                    sens_y + 6.0,
-                    pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - pill_w - 12.0,
-                    sens_y + 6.0,
-                    pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - pill_w - 12.0, sens_y + 6.0, pill_w, 18.0],
-                    accent_hi,
-                    &pct_txt,
-                );
-                let sl_x = cx + 14.0;
-                let sl_w = (cw - 28.0).max(40.0);
-                let sl_y = sens_y + 33.0;
-                let frac = ((settings.sensitivity - 0.10) / 2.90).clamp(0.0, 1.0);
-                ui.rounded(sl_x, sl_y, sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(sl_x, sl_y, (sl_w * frac).max(6.0), 6.0, 3.0, accent);
-                let thumb_x = sl_x + sl_w * frac;
-                ui.rounded(thumb_x - 7.0, sl_y - 4.0, 14.0, 14.0, 7.0, accent_hi);
-                ui.border(thumb_x - 7.0, sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-
-                // 4. Authoritative Virtual Mouse Toggle, Invert Y-Axis & Split Touch
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 206.0,
-                    "Virtual Mouse Pointer",
-                    "Windows 11 pointer; auto-shows when MCPE controls are hidden",
-                    Some(settings.virtual_mouse_enabled),
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 260.0,
-                    "Invert Y-Axis",
-                    "Reverse vertical camera look direction",
-                    Some(settings.invert_y),
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 314.0,
-                    "Split Touch (Aim & Look)",
-                    "Use center crosshair instead of tap-anywhere interaction",
-                    Some(settings.crosshair()),
-                    None,
-                );
-            }
-            2 => {
-                // Tab 2: Aiming, Camera & Virtual Mouse
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y,
-                    muted_c,
-                    "AIMING, VIRTUAL MOUSE & GYROSCOPE",
-                );
-                let move_lbl = match settings.mode {
-                    crate::touch::Mode::Dpad => "D-Pad + Crosshair/Touch",
-                    crate::touch::Mode::Crosshair => "Joystick + Crosshair",
-                    crate::touch::Mode::Tap => "Joystick + Tap to Interact",
-                };
-                let area_lbl = settings.joystick_style.move_area.label();
-                let gyro_spd_lbl = format!(
-                    "Tilt Multiplier ({:.0}%) — Tap left (−) or right (+)",
-                    settings.gyro_sensitivity * 100.0
-                );
-                let step = 54.0;
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0,
-                    "Movement & Aim Mode",
-                    move_lbl,
-                    None,
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step,
-                    "Joystick Active Zone",
-                    area_lbl,
-                    None,
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step * 2.0,
-                    "Virtual Mouse Pointer",
-                    "Authoritative toggle for MCPE and GoyControl menus",
-                    Some(settings.virtual_mouse_enabled),
-                    None,
-                );
-
-                // Virtual Mouse Speed slider card (smooth SetVirtualMouseSpeed slider replacing InGameMenuAction::StepVirtualMouseSpeed +/- buttons)
-                let spd_y = body_y + 180.0;
-                ui.rounded(cx, spd_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, spd_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    spd_y + 6.0,
-                    text_c,
-                    "Virtual Mouse Speed",
-                );
-                let spd_pct = format!("{:.0}%", settings.virtual_mouse_sensitivity * 100.0);
-                let spd_pill_w = 48.0;
-                ui.rounded(
-                    cx + cw - spd_pill_w - 12.0,
-                    spd_y + 6.0,
-                    spd_pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - spd_pill_w - 12.0,
-                    spd_y + 6.0,
-                    spd_pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - spd_pill_w - 12.0, spd_y + 6.0, spd_pill_w, 18.0],
-                    accent_hi,
-                    &spd_pct,
-                );
-                let spd_sl_x = cx + 14.0;
-                let spd_sl_w = (cw - 28.0).max(40.0);
-                let spd_sl_y = spd_y + 33.0;
-                let spd_frac = ((settings.virtual_mouse_sensitivity - 0.25) / 2.75).clamp(0.0, 1.0);
-                ui.rounded(spd_sl_x, spd_sl_y, spd_sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(
-                    spd_sl_x,
-                    spd_sl_y,
-                    (spd_sl_w * spd_frac).max(6.0),
-                    6.0,
-                    3.0,
-                    accent,
-                );
-                let spd_thumb_x = spd_sl_x + spd_sl_w * spd_frac;
-                ui.rounded(
-                    spd_thumb_x - 7.0,
-                    spd_sl_y - 4.0,
-                    14.0,
-                    14.0,
-                    7.0,
-                    accent_hi,
-                );
-                ui.border(spd_thumb_x - 7.0, spd_sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-
-                // Pointer Size slider card
-                let size_y = body_y + 238.0;
-                ui.rounded(cx, size_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, size_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    size_y + 6.0,
-                    text_c,
-                    "Pointer Size",
-                );
-                let size_pct = format!("{:.0}%", settings.virtual_mouse_pointer_scale * 100.0);
-                let size_pill_w = 48.0;
-                ui.rounded(
-                    cx + cw - size_pill_w - 12.0,
-                    size_y + 6.0,
-                    size_pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - size_pill_w - 12.0,
-                    size_y + 6.0,
-                    size_pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [
-                        cx + cw - size_pill_w - 12.0,
-                        size_y + 6.0,
-                        size_pill_w,
-                        18.0,
-                    ],
-                    accent_hi,
-                    &size_pct,
-                );
-                let size_sl_x = cx + 14.0;
-                let size_sl_w = (cw - 28.0).max(40.0);
-                let size_sl_y = size_y + 33.0;
-                let size_frac =
-                    ((settings.virtual_mouse_pointer_scale - 0.5) / 1.5).clamp(0.0, 1.0);
-                ui.rounded(size_sl_x, size_sl_y, size_sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(
-                    size_sl_x,
-                    size_sl_y,
-                    (size_sl_w * size_frac).max(6.0),
-                    6.0,
-                    3.0,
-                    accent,
-                );
-                let size_thumb_x = size_sl_x + size_sl_w * size_frac;
-                ui.rounded(
-                    size_thumb_x - 7.0,
-                    size_sl_y - 4.0,
-                    14.0,
-                    14.0,
-                    7.0,
-                    accent_hi,
-                );
-                ui.border(size_thumb_x - 7.0, size_sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 296.0,
-                    "Gyroscope Aiming",
-                    "Tilt device for fine camera and bow aiming",
-                    Some(settings.gyroscope),
-                    None,
-                );
-                let _ = gyro_spd_lbl;
-                let gyro_y = body_y + 350.0;
-                ui.rounded(cx, gyro_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, gyro_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    gyro_y + 6.0,
-                    text_c,
-                    "Gyroscope Sensitivity",
-                );
-                let gyro_pct = format!("{:.0}%", settings.gyro_sensitivity * 100.0);
-                let gyro_pill_w = 48.0;
-                ui.rounded(
-                    cx + cw - gyro_pill_w - 12.0,
-                    gyro_y + 6.0,
-                    gyro_pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - gyro_pill_w - 12.0,
-                    gyro_y + 6.0,
-                    gyro_pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - gyro_pill_w - 12.0, gyro_y + 6.0, gyro_pill_w, 18.0],
-                    accent_hi,
-                    &gyro_pct,
-                );
-                let gyro_sl_x = cx + 14.0;
-                let gyro_sl_w = (cw - 28.0).max(40.0);
-                let gyro_sl_y = gyro_y + 33.0;
-                let gyro_frac = ((settings.gyro_sensitivity - 0.10) / 2.90).clamp(0.0, 1.0);
-                ui.rounded(gyro_sl_x, gyro_sl_y, gyro_sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(
-                    gyro_sl_x,
-                    gyro_sl_y,
-                    (gyro_sl_w * gyro_frac).max(6.0),
-                    6.0,
-                    3.0,
-                    accent,
-                );
-                let gyro_thumb_x = gyro_sl_x + gyro_sl_w * gyro_frac;
-                ui.rounded(
-                    gyro_thumb_x - 7.0,
-                    gyro_sl_y - 4.0,
-                    14.0,
-                    14.0,
-                    7.0,
-                    accent_hi,
-                );
-                ui.border(gyro_thumb_x - 7.0, gyro_sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-            }
-            3 => {
-                // Tab 3: Buttons & Layout Options
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y,
-                    muted_c,
-                    "BUTTON SIZING, HANDEDNESS & BEHAVIOR",
-                );
-                let step = 54.0;
-                let scale_y = body_y + 18.0;
-                ui.rounded(cx, scale_y, cw, 50.0, 11.0, card_bg);
-                ui.border(cx, scale_y, cw, 50.0, 11.0, border_c);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 14.0,
-                    scale_y + 6.0,
-                    text_c,
-                    "Global Button Scale",
-                );
-                let sc_pct = format!("{:.0}%", settings.button_scale * 100.0);
-                let sc_pill_w = 48.0;
-                ui.rounded(
-                    cx + cw - sc_pill_w - 12.0,
-                    scale_y + 6.0,
-                    sc_pill_w,
-                    18.0,
-                    6.0,
-                    card_sel,
-                );
-                ui.border(
-                    cx + cw - sc_pill_w - 12.0,
-                    scale_y + 6.0,
-                    sc_pill_w,
-                    18.0,
-                    6.0,
-                    accent,
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    9.4,
-                    [cx + cw - sc_pill_w - 12.0, scale_y + 6.0, sc_pill_w, 18.0],
-                    accent_hi,
-                    &sc_pct,
-                );
-                let sc_sl_x = cx + 14.0;
-                let sc_sl_w = (cw - 28.0).max(40.0);
-                let sc_sl_y = scale_y + 33.0;
-                let sc_frac = ((settings.button_scale - 0.50) / 1.50).clamp(0.0, 1.0);
-                ui.rounded(sc_sl_x, sc_sl_y, sc_sl_w, 6.0, 3.0, sidebar_bg);
-                ui.rounded(
-                    sc_sl_x,
-                    sc_sl_y,
-                    (sc_sl_w * sc_frac).max(6.0),
-                    6.0,
-                    3.0,
-                    accent,
-                );
-                let sc_thumb_x = sc_sl_x + sc_sl_w * sc_frac;
-                ui.rounded(
-                    sc_thumb_x - 7.0,
-                    sc_sl_y - 4.0,
-                    14.0,
-                    14.0,
-                    7.0,
-                    accent_hi,
-                );
-                ui.border(sc_thumb_x - 7.0, sc_sl_y - 4.0, 14.0, 14.0, 7.0, text_c);
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step,
-                    "Left-Handed Layout",
-                    "Mirror movement and action buttons horizontally",
-                    Some(settings.left_handed),
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step * 2.0,
-                    "Toggle Sprint",
-                    "Latch sprint on tap instead of holding",
-                    Some(settings.sprint_toggle || settings.toggle_sprint),
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step * 3.0,
-                    "Inventory Walk Controls",
-                    "Keep movement controls active while inventory is open",
-                    Some(settings.inventory_controls),
-                    None,
-                );
-            }
-            _ => {
-                // Tab 3: Advanced & Quick Actions
-                ui.text(
-                    Face::SemiBold,
-                    10.2,
-                    cx,
-                    body_y,
-                    muted_c,
-                    "FEEDBACK, GAMEPLAY & SHORTCUTS",
-                );
-                let step = 54.0;
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0,
-                    "Haptic Feedback",
-                    "Vibrate on block break, damage and touch button presses",
-                    Some(settings.vibrate),
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step,
-                    "Auto-Jump",
-                    "Automatically jump when walking into 1-block ledges",
-                    Some(settings.auto_jump),
-                    None,
-                );
-                draw_toggle_row(
-                    &mut ui,
-                    body_y + 18.0 + step * 2.0,
-                    "Apply Standard Menu Visibility",
-                    "Reset in-game vs in-menu visibility flags for active system",
-                    None,
-                    None,
-                );
-                ui.text(
-                    Face::SemiBold,
-                    10.0,
-                    cx,
-                    body_y + 182.0,
-                    muted_c,
-                    "QUICK DESKTOP KEYS & CUSTOM INPUT",
-                );
-                let ky = body_y + 198.0;
-                let kw = (cw - 25.0) / 6.0;
-                for (i, lbl) in ["F1", "F3", "F5", "Inv", "Chat", "Keys"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let rx = cx + i as f32 * (kw + 5.0);
-                    ui.rounded(rx, ky, kw, 36.0, 9.0, card_bg);
-                    ui.border(rx, ky, kw, 36.0, 9.0, border_c);
-                    ui.centered_fit(
-                        Face::SemiBold,
-                        10.5,
-                        [rx + 2.0, ky, kw - 4.0, 36.0],
-                        text_c,
-                        lbl,
-                    );
-                }
-                let send_y = body_y + 244.0;
-                ui.rounded(cx, send_y, cw, 40.0, 10.0, card_sel);
-                ui.border(cx, send_y, cw, 40.0, 10.0, accent);
-                ui.icon(Icon::Gamepad, cx + 12.0, send_y + 11.0, 18.0, accent_hi);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    cx + 38.0,
-                    send_y + 5.0,
-                    text_c,
-                    "Send Custom Input (Keyboard / Mouse / Action)",
-                );
-                ui.text(
-                    Face::Regular,
-                    8.8,
-                    cx + 38.0,
-                    send_y + 21.0,
-                    muted_c,
-                    "Open 104-key PC keyboard, mouse buttons, scroll wheel & actions",
-                );
-                ui.text(
-                    Face::SemiBold,
-                    13.5,
-                    cx + cw - 18.0,
-                    send_y + 11.0,
-                    accent_hi,
-                    "›",
-                );
-
-                let sys_y = body_y + 292.0;
-                let half = (cw - 10.0) * 0.5;
-                ui.rounded(
-                    cx,
-                    sys_y,
-                    half,
-                    38.0,
-                    10.0,
-                    color::with_alpha(danger_c, 0.22),
-                );
-                ui.border(cx, sys_y, half, 38.0, 10.0, danger_c);
-                ui.centered_fit(
-                    Face::SemiBold,
-                    10.8,
-                    [cx, sys_y, half, 38.0],
-                    danger_c,
-                    "Force Kill",
-                );
-                ui.rounded(cx + half + 10.0, sys_y, half, 38.0, 10.0, card_bg);
-                ui.border(cx + half + 10.0, sys_y, half, 38.0, 10.0, border_c);
-                ui.centered_fit(
-                    Face::SemiBold,
-                    10.8,
-                    [cx + half + 10.0, sys_y, half, 38.0],
-                    text_c,
-                    "Open Logs",
-                );
-            }
+        // Control style selector
+        ui.text(Face::SemiBold, 8.8, cx + 2.0, body_y + 170.0, muted_c, "CONTROL STYLE");
+        let is_mcpe = settings.control_style == ControlStyle::Mcpe;
+        let half = (cw - 6.0) * 0.5;
+        for (i, (lbl, sel)) in [("Mojo", !is_mcpe), ("MCPE", is_mcpe)].into_iter().enumerate() {
+            let rx = cx + i as f32 * (half + 6.0);
+            ui.rounded(rx, body_y + 184.0, half, 30.0, 7.0, if sel { accent } else { card_bg });
+            ui.border(rx, body_y + 184.0, half, 30.0, 7.0, if sel { accent_hi } else { border_c });
+            ui.centered_fit(Face::SemiBold, 10.6, [rx, body_y + 184.0, half, 30.0], if sel { accent_fg } else { text_c }, lbl);
         }
+        let move_lbl = match settings.mode {
+            crate::touch::Mode::Dpad => "D-Pad",
+            crate::touch::Mode::Crosshair => "Joystick",
+            crate::touch::Mode::Tap => "Tap",
+        };
+        draw_action_row(&mut ui, body_y + 220.0, 32.0, Some(Icon::Gamepad), "Move Pad", Some(move_lbl), None);
+
+        // Quick keys
+        ui.text(Face::SemiBold, 8.8, cx + 2.0, body_y + 258.0, muted_c, "QUICK KEYS");
+        let kw = (cw - 15.0) * 0.25;
+        for (i, lbl) in ["ESC", "F3", "F5", "F1"].into_iter().enumerate() {
+            let rx = cx + i as f32 * (kw + 5.0);
+            ui.rounded(rx, body_y + 272.0, kw, 30.0, 7.0, card_bg);
+            ui.border(rx, body_y + 272.0, kw, 30.0, 7.0, border_c);
+            ui.centered_fit(Face::SemiBold, 10.2, [rx, body_y + 272.0, kw, 30.0], text_c, lbl);
+        }
+        ui.rounded(cx, body_y + 308.0, cw, 32.0, 7.0, card_bg);
+        ui.border(cx, body_y + 308.0, cw, 32.0, 7.0, border_c);
+        ui.centered_fit(Face::SemiBold, 9.6, [cx + 6.0, body_y + 308.0, cw - 12.0, 32.0], accent_hi, "Send Key (Keyboard / Mouse / Action)");
+
+        // Tuning sliders & resolution
+        ui.text(Face::SemiBold, 8.8, cx + 2.0, body_y + 348.0, muted_c, "TUNING");
+        let sens_pct = format!("{}%", (settings.sensitivity * 100.0).round() as i32);
+        draw_slider(&mut ui, body_y + 362.0, "Sensitivity", &sens_pct, (settings.sensitivity - 0.10) / 2.90, 0.0);
+
+        let ms_pct = format!("{}%", (settings.virtual_mouse_sensitivity * 100.0).round() as i32);
+        draw_slider(&mut ui, body_y + 412.0, "Mouse Speed", &ms_pct, (settings.virtual_mouse_sensitivity - 0.25) / 2.75, 48.0);
+        for (bx, sym) in [(cx + cw - 48.0, "-"), (cx + cw - 24.0, "+")] {
+            ui.rounded(bx, body_y + 414.0, 20.0, 18.0, 5.0, card_sel);
+            ui.border(bx, body_y + 414.0, 20.0, 18.0, 5.0, border_c);
+            ui.centered_fit(Face::SemiBold, 11.0, [bx, body_y + 414.0, 20.0, 18.0], text_c, sym);
+        }
+
+        let bs_pct = format!("{}%", (settings.button_scale * 100.0).round() as i32);
+        draw_slider(&mut ui, body_y + 462.0, "Button Size", &bs_pct, (settings.button_scale - 0.50) / 1.50, 0.0);
+
+        // 3D Resolution chips
+        ui.rounded(cx, body_y + 512.0, cw, 50.0, 8.0, card_bg);
+        ui.border(cx, body_y + 512.0, cw, 50.0, 8.0, border_c);
+        ui.text(Face::SemiBold, 10.2, cx + 10.0, body_y + 517.0, text_c, "Resolution");
+        let res_str = format!("{}%", settings.resolution_scale_percent);
+        ui.text(Face::SemiBold, 10.0, cx + cw - 42.0, body_y + 517.0, accent_hi, &res_str);
+        let res_opts = [50u32, 65, 75, 85, 100];
+        let rw = (cw - 32.0) / res_opts.len() as f32;
+        for (i, pct) in res_opts.iter().enumerate() {
+            let rx = cx + 8.0 + i as f32 * (rw + 4.0);
+            let sel = settings.resolution_scale_percent == *pct;
+            ui.rounded(rx, body_y + 533.0, rw, 23.0, 5.0, if sel { accent } else { color::hex(0x0D1524, 255) });
+            ui.border(rx, body_y + 533.0, rw, 23.0, 5.0, if sel { accent_hi } else { border_c });
+            let pl = format!("{pct}%");
+            ui.centered_fit(Face::SemiBold, 9.0, [rx, body_y + 533.0, rw, 23.0], if sel { accent_fg } else { muted_c }, &pl);
+        }
+
+        // Gameplay toggles
+        draw_action_row(&mut ui, body_y + 568.0, 34.0, None, "Gyroscope", None, Some(settings.gyroscope));
+        draw_action_row(&mut ui, body_y + 608.0, 34.0, None, "Toggle Sprint", None, Some(settings.sprint_toggle));
+        draw_action_row(&mut ui, body_y + 648.0, 34.0, None, "Left-Handed", None, Some(settings.left_handed));
+        draw_action_row(&mut ui, body_y + 688.0, 34.0, Some(Icon::Undo), "Reset Default Layout", None, None);
+
+        // Footer
+        let fhalf = (cw - 6.0) * 0.5;
+        ui.rounded(cx, body_y + 730.0, fhalf, 34.0, 8.0, card_bg);
+        ui.border(cx, body_y + 730.0, fhalf, 34.0, 8.0, border_c);
+        ui.centered_fit(Face::SemiBold, 10.2, [cx, body_y + 730.0, fhalf, 34.0], text_c, "Logs");
+        let fx = cx + fhalf + 6.0;
+        ui.rounded(fx, body_y + 730.0, fhalf, 34.0, 8.0, color::hex(0x2A1219, 240));
+        ui.border(fx, body_y + 730.0, fhalf, 34.0, 8.0, danger_c);
+        ui.centered_fit(Face::SemiBold, 10.2, [fx, body_y + 730.0, fhalf, 34.0], color::hex(0xFCA5A5, 255), "Force Close");
 
         ui.set_clip(None);
 
@@ -4947,7 +3894,7 @@ pub fn draw_hud_editor(
         if tc.settings.control_style == ControlStyle::Mcpe {
             Icon::HorizonLogo
         } else {
-            Icon::MenuEquals
+            Icon::Gear
         },
         pod_x + 13.0,
         pod_y + 13.0,
@@ -5142,7 +4089,7 @@ pub fn draw_hud_editor(
                 )
             } else {
                 (
-                    format!("GoyControl Button — {lbl}"),
+                    format!("Mojo Button — {lbl}"),
                     "Customize visual style, icon badge, geometry, stroke & events",
                 )
             }
@@ -5357,7 +4304,7 @@ pub fn draw_hud_editor(
                     let st_lbl = if tc.settings.control_style == ControlStyle::GoyControl
                         || p_move.use_goy_style
                     {
-                        "● Style: Custom GoyControl Stick  v"
+                        "● Style: Custom Mojo Stick  v"
                     } else {
                         "● Style: Default MCPE Stick  v"
                     };
@@ -5833,7 +4780,7 @@ pub fn draw_hud_editor(
                         st_cyan,
                     );
                     let st_lbl = if is_goy {
-                        "● Style: Static (GoyControl)  v"
+                        "● Style: Static (Mojo)  v"
                     } else {
                         "● Style: Default (MCPE)  v"
                     };
@@ -6767,7 +5714,7 @@ pub fn draw_hud_editor(
             if tc.settings.control_style == ControlStyle::Mcpe {
                 Icon::HorizonLogo
             } else {
-                Icon::MenuEquals
+                Icon::Gear
             },
             dx + 16.0,
             dy + 14.0,
