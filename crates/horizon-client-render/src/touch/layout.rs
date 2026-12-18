@@ -187,15 +187,15 @@ pub struct JoystickStyle {
 impl Default for JoystickStyle {
     fn default() -> Self {
         Self {
-            stick_stroke: 1.5,
-            stick_stroke_color: 0xFFF8BD38, // #38BDF8 (ABGR)
-            stick_color: 0xFFF0E8E2,        // #E2E8F0 (ABGR)
-            stick_opacity: 0.85,
+            stick_stroke: 1.4,
+            stick_stroke_color: 0xFFEED322, // #22D3EE (ABGR)
+            stick_color: 0xFFF9F5F1,        // #F1F5F9 (ABGR)
+            stick_opacity: 0.86,
             stick_size: 0.42,
-            base_stroke: 1.3,
-            base_stroke_color: 0xFFE1D5CB,  // #CBD5E1 (ABGR)
-            base_color: 0xFF1B130E,         // #0E131B (ABGR)
-            base_opacity: 0.56,
+            base_stroke: 1.1,
+            base_stroke_color: 0xFFFFFFFF,  // #FFFFFF (ABGR)
+            base_color: 0xFF14100C,         // #0C1014 (ABGR)
+            base_opacity: 0.46,
             base_roundness: 50.0,
             move_area: JoystickMoveArea::FollowFinger,
         }
@@ -246,13 +246,13 @@ fn default_stroke_size() -> f32 {
     1.6
 }
 fn default_roundness() -> f32 {
-    6.0
+    3.0
 }
 fn default_stroke_color() -> u32 {
-    0xFFE1D5CB // #CBD5E1 (ABGR)
+    0xFFFFFFFF // #FFFFFF (ABGR)
 }
 fn default_button_color() -> u32 {
-    0xFF1B130E // #0E131B (ABGR)
+    0xFF14100C // #0C1014 (ABGR)
 }
 fn default_shadow_size() -> f32 {
     0.0
@@ -261,16 +261,16 @@ fn default_shadow_color() -> u32 {
     0x96000000
 }
 fn default_click_color() -> u32 {
-    0xFFD84E1D // #1D4ED8 (ABGR)
+    0xFFD87E0E // #0E7ED8 (ABGR)
 }
 fn default_click_stroke() -> u32 {
-    0xFFF8BD38 // #38BDF8 (ABGR)
+    0xFFEED322 // #22D3EE (ABGR)
 }
 fn default_toggle_color() -> u32 {
     0xFFA16903 // #0369A1 (ABGR)
 }
 fn default_toggle_stroke() -> u32 {
-    0xFFFCD37D // #7DD3FC (ABGR)
+    0xFFF9E867 // #67E8F9 (ABGR)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -347,18 +347,18 @@ impl Placement {
             width_ratio: 1.0,
             height_ratio: 1.0,
             use_goy_style: false,
-            stroke_size: 1.2,
+            stroke_size: 1.0,
             stroke_margin: 0.0,
-            stroke_roundness: 6.0,
-            stroke_color: 0xFFE1D5CB,
-            button_color: 0xFF1B130E,
+            stroke_roundness: 3.0,
+            stroke_color: 0xFFFFFFFF,
+            button_color: 0xFF14100C,
             shadow_size: 0.0,
             shadow_color: 0x96000000,
-            roundness: 6.0,
-            on_click_color: 0xFFD84E1D,
-            on_click_stroke_color: 0xFFF8BD38,
+            roundness: 3.0,
+            on_click_color: 0xFFD87E0E,
+            on_click_stroke_color: 0xFFEED322,
             on_toggle_color: 0xFFA16903,
-            on_toggle_stroke_color: 0xFFFCD37D,
+            on_toggle_stroke_color: 0xFFF9E867,
             visible_in_game: true,
             visible_in_menu: false,
         }
@@ -529,10 +529,14 @@ fn default_mcpe_preset_desc() -> String {
     "Vanilla touch controls".into()
 }
 fn default_goy_preset_desc() -> String {
-    "MojoLauncher-style touch controls".into()
+    "MojoLauncher classic touch layout (v2)".into()
 }
 fn default_floating_pos() -> [f32; 2] {
-    [0.48, 0.02]
+    [0.955, 0.025]
+}
+fn is_legacy_floating_pos(pos: [f32; 2]) -> bool {
+    ((pos[0] - 0.02).abs() < 0.006 && (pos[1] - 0.03).abs() < 0.006)
+        || ((pos[0] - 0.48).abs() < 0.006 && (pos[1] - 0.02).abs() < 0.006)
 }
 fn default_pointer_scale() -> f32 {
     1.0
@@ -673,7 +677,8 @@ impl Settings {
             ..Self::default()
         };
         for m in 0..3 {
-            let mut mv = Placement::new(0.135, 0.74, 0.38);
+            let mut mv = Placement::new(0.145, 0.72, 0.41);
+            mv.opacity = 0.86;
             mv.visible_in_game = true;
             mv.visible_in_menu = false;
             s.layouts[m][Control::Move as usize] = mv;
@@ -721,30 +726,30 @@ impl Settings {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(Self::default_goycontrol);
         s.sanitize();
-        if (s.floating_menu_pos[0] - 0.02).abs() < 0.005
-            && (s.floating_menu_pos[1] - 0.03).abs() < 0.005
-        {
+        if is_legacy_floating_pos(s.floating_menu_pos) {
             s.floating_menu_pos = default_floating_pos();
         }
         if s.control_style == ControlStyle::GoyControl {
-            let legacy_purple_default = s.is_default_preset()
-                && s.custom_buttons.iter().any(|b| {
-                    b.layouts[0].button_color == 0xFF1E1B2E
-                        && b.layouts[0].stroke_color == 0xFF8A7AE6
-                });
-            if s.custom_buttons.is_empty() || legacy_purple_default {
+            let refresh_default = s.is_default_preset()
+                && (s.preset_description != default_goy_preset_desc()
+                    || s.custom_buttons.iter().any(|b| {
+                        (b.layouts[0].button_color == 0xFF1E1B2E
+                            && b.layouts[0].stroke_color == 0xFF8A7AE6)
+                            || (b.layouts[0].button_color == 0xFF1B130E
+                                && b.layouts[0].stroke_color == 0xFFE1D5CB)
+                    }));
+            if s.custom_buttons.is_empty() || refresh_default {
                 s.custom_buttons = Self::default_goy_buttons();
                 for c in Control::ALL {
                     s.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
                 }
             }
-            if legacy_purple_default {
-                if s.joystick_style.stick_stroke_color == 0xFF9A7BFF {
-                    s.joystick_style = JoystickStyle::default();
-                }
+            if refresh_default {
+                s.joystick_style = JoystickStyle::default();
                 s.mode = Mode::Dpad;
                 for m in 0..3 {
-                    let mut mv = Placement::new(0.135, 0.74, 0.38);
+                    let mut mv = Placement::new(0.145, 0.72, 0.41);
+                    mv.opacity = 0.86;
                     mv.visible_in_game = true;
                     mv.visible_in_menu = false;
                     s.layouts[m][Control::Move as usize] = mv;
@@ -1024,7 +1029,12 @@ impl Settings {
             || std::fs::read(&default_path)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
-                .is_none_or(|s| s.control_style != style || s.preset_id != "default");
+                .is_none_or(|s| {
+                    s.control_style != style
+                        || s.preset_id != "default"
+                        || (style == ControlStyle::GoyControl
+                            && s.preset_description != default_goy_preset_desc())
+                });
         if needs_default {
             let def = Self::default_for_style(style);
             let _ = def.save_to(&default_path);
@@ -1302,7 +1312,11 @@ impl Settings {
         } else {
             prev_goy
         };
-        loaded.floating_menu_pos = prev_floating;
+        loaded.floating_menu_pos = if is_legacy_floating_pos(prev_floating) {
+            default_floating_pos()
+        } else {
+            prev_floating
+        };
         loaded.invert_y = prev_invert_y;
         loaded.virtual_mouse_enabled = prev_vm_enabled;
         loaded.virtual_mouse_sensitivity = prev_vm_sens;
@@ -1350,7 +1364,11 @@ impl Settings {
         loaded.control_style = target;
         loaded.active_mcpe_preset = prev_mcpe;
         loaded.active_goy_preset = prev_goy;
-        loaded.floating_menu_pos = prev_floating;
+        loaded.floating_menu_pos = if is_legacy_floating_pos(prev_floating) {
+            default_floating_pos()
+        } else {
+            prev_floating
+        };
         loaded.invert_y = prev_invert_y;
         loaded.virtual_mouse_enabled = prev_vm_enabled;
         loaded.virtual_mouse_sensitivity = prev_vm_sens;
@@ -1699,7 +1717,6 @@ impl Settings {
                     hr: f32,
                     pass: bool,
                     tog: bool,
-                    shape: u8,
                     opacity: f32,
                     in_game: bool,
                     in_menu: bool| {
@@ -1709,12 +1726,12 @@ impl Settings {
             p.passthrough = pass;
             p.toggleable = tog;
             p.use_goy_style = true;
-            p.shape = shape;
+            p.shape = 0;
             p.opacity = opacity;
-            p.stroke_size = 1.2;
+            p.stroke_size = 1.0;
             p.stroke_margin = 0.0;
-            p.roundness = if shape == 2 { 50.0 } else { 6.0 };
-            p.stroke_roundness = p.roundness;
+            p.roundness = 3.0;
+            p.stroke_roundness = 3.0;
             p.shadow_size = 0.0;
             p.visible_in_game = in_game;
             p.visible_in_menu = in_menu;
@@ -1728,27 +1745,28 @@ impl Settings {
                 layouts: [p; 3],
             }
         };
-        // Classic MojoLauncher-style layout: crisp translucent dark glass + Cyber Cobalt press glow.
+        // Authentic MojoLauncher classic layout: sharp translucent tiles, thin crisp borders,
+        // right-corner clearance for the tiny floating settings gear icon.
         vec![
-            // Left combat & menu clicks above D-Pad (visible in game and menus)
-            make("PRI", "key.mouse.left", 0.075, 0.36, 0.145, 1.22, 0.96, true, false, 0, 0.64, true, true),
-            make("SEC", "key.mouse.right", 0.190, 0.36, 0.145, 1.22, 0.96, true, false, 0, 0.64, true, true),
-            // Top-left utility strip (leaves top-center clear for the floating settings gear)
-            make("ESC", "key.keyboard.escape", 0.075, 0.068, 0.088, 1.26, 0.88, false, false, 0, 0.56, true, true),
-            make("DEBUG", "key.keyboard.f3", 0.160, 0.068, 0.088, 1.32, 0.88, false, false, 0, 0.54, true, false),
-            make("3RD", "key.keyboard.f5", 0.245, 0.068, 0.088, 1.22, 0.88, false, false, 0, 0.54, true, false),
-            make("GUI", "key.keyboard.f1", 0.325, 0.068, 0.088, 1.20, 0.88, false, false, 0, 0.54, true, false),
-            // Top-right utility strip
-            make("CHAT", "key.keyboard.t", 0.725, 0.068, 0.088, 1.26, 0.88, false, false, 0, 0.54, true, false),
-            make("TAB", "key.keyboard.tab", 0.810, 0.068, 0.088, 1.22, 0.88, false, false, 0, 0.54, true, false),
-            make("MOUSE", "mouse.virtual.toggle", 0.905, 0.068, 0.088, 1.44, 0.88, false, false, 0, 0.60, true, true),
-            // Right-side Mojo action cluster
-            make("DROP", "key.keyboard.q", 0.920, 0.30, 0.115, 1.22, 0.90, false, false, 0, 0.56, true, false),
-            make("SWAP", "key.keyboard.f", 0.920, 0.44, 0.115, 1.22, 0.90, false, false, 0, 0.56, true, false),
-            make("SPRINT", "key.keyboard.left.control", 0.795, 0.58, 0.125, 1.30, 0.90, false, true, 0, 0.58, true, false),
-            make("SNEAK", "key.keyboard.left.shift", 0.920, 0.58, 0.128, 1.26, 0.92, false, true, 0, 0.58, true, false),
-            make("INV", "key.keyboard.e", 0.795, 0.78, 0.128, 1.24, 0.92, false, false, 0, 0.62, true, true),
-            make("JUMP", "key.keyboard.space", 0.915, 0.78, 0.168, 1.02, 1.02, true, false, 0, 0.66, true, false),
+            // Left combat & menu clicks above the D-Pad (visible in game and menus)
+            make("PRI", "key.mouse.left", 0.072, 0.36, 0.145, 1.18, 0.94, true, false, 0.86, true, true),
+            make("SEC", "key.mouse.right", 0.180, 0.36, 0.145, 1.18, 0.94, true, false, 0.86, true, true),
+            // Top-left utility bar
+            make("ESC", "key.keyboard.escape", 0.068, 0.065, 0.082, 1.18, 0.86, false, false, 0.82, true, true),
+            make("GUI", "key.keyboard.f1", 0.145, 0.065, 0.082, 1.14, 0.86, false, false, 0.78, true, false),
+            make("DEBUG", "key.keyboard.f3", 0.226, 0.065, 0.082, 1.28, 0.86, false, false, 0.78, true, false),
+            make("3RD", "key.keyboard.f5", 0.308, 0.065, 0.082, 1.16, 0.86, false, false, 0.78, true, false),
+            // Top-right utility bar (leaves top-right corner clear for tiny MJ-style gear button)
+            make("CHAT", "key.keyboard.t", 0.655, 0.065, 0.082, 1.20, 0.86, false, false, 0.78, true, false),
+            make("TAB", "key.keyboard.tab", 0.735, 0.065, 0.082, 1.14, 0.86, false, false, 0.78, true, false),
+            make("MOUSE", "mouse.virtual.toggle", 0.828, 0.065, 0.082, 1.38, 0.86, false, false, 0.84, true, true),
+            // Right-side classic Mojo action cluster
+            make("SWAP", "key.keyboard.f", 0.810, 0.39, 0.108, 1.18, 0.88, false, false, 0.80, true, false),
+            make("DROP", "key.keyboard.q", 0.915, 0.39, 0.108, 1.18, 0.88, false, false, 0.80, true, false),
+            make("SPRINT", "key.keyboard.left.control", 0.805, 0.57, 0.118, 1.24, 0.90, false, true, 0.82, true, false),
+            make("SNEAK", "key.keyboard.left.shift", 0.915, 0.57, 0.118, 1.20, 0.90, false, true, 0.82, true, false),
+            make("INV", "key.keyboard.e", 0.798, 0.78, 0.130, 1.18, 0.96, false, false, 0.86, true, true),
+            make("JUMP", "key.keyboard.space", 0.912, 0.78, 0.165, 1.02, 1.02, true, false, 0.88, true, false),
         ]
     }
 

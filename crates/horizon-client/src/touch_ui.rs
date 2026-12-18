@@ -1438,6 +1438,91 @@ fn draw_input_picker_modal(
 
 /// Renders the live GoyControl HUD (Analog Joystick + Static Buttons) in-game and in menus
 /// using the exact same `Ui::mobile` TrueType & rounded-shape pipeline as `draw_hud_editor`.
+fn draw_mojo_dpad(
+    ui: &mut crate::ui_theme::Ui<'_>,
+    jx: f32,
+    jy: f32,
+    side: f32,
+    left: [f32; 2],
+    js: &crate::touch::JoystickStyle,
+    alpha: f32,
+) {
+    use crate::ui_theme::color;
+    let a = alpha.clamp(0.0, 1.0);
+    if a <= 0.001 || side <= 8.0 {
+        return;
+    }
+    let cell = side / 3.0;
+    let gap = (cell * 0.065).clamp(1.6, 3.0);
+    let arm = (cell - gap).max(8.0);
+    let pad_r = 3.0;
+    let idle_fill = color::with_alpha(js.base_color, (js.base_opacity * 0.90).clamp(0.28, 0.56) * a);
+    let idle_stroke = color::with_alpha(js.base_stroke_color, (0.58 * a).clamp(0.14, 0.78));
+    let act_fill = color::with_alpha(color::hex(0x0E7ED8, 255), (0.82 * a).clamp(0.45, 0.90));
+    let act_stroke = color::with_alpha(color::hex(0x22D3EE, 255), (0.98 * a).clamp(0.60, 1.0));
+    let arrow_idle = color::with_alpha(color::hex(0xFFFFFF, 255), (0.94 * a).clamp(0.25, 0.98));
+    let arrow_shadow = rgba(0, 0, 0, (165.0 * a).round() as u8);
+
+    // Classic Mojo/Pojav subtle center hub square
+    let cx0 = jx + cell + gap * 0.5;
+    let cy0 = jy + cell + gap * 0.5;
+    ui.rounded(cx0, cy0, arm, arm, pad_r, color::with_alpha(js.base_color, 0.24 * a));
+    ui.border(cx0, cy0, arm, arm, pad_r, color::with_alpha(js.base_stroke_color, 0.24 * a));
+    let dot = (arm * 0.16).clamp(3.0, 5.5);
+    ui.rounded(
+        cx0 + (arm - dot) * 0.5,
+        cy0 + (arm - dot) * 0.5,
+        dot,
+        dot,
+        1.5,
+        color::with_alpha(js.base_stroke_color, 0.48 * a),
+    );
+
+    // 4 directional arms (0=up, 1=down, 2=left, 3=right)
+    let arms = [
+        (1.0f32, 0.0f32, left[1] > 0.2, 0u8),
+        (1.0, 2.0, left[1] < -0.2, 1),
+        (0.0, 1.0, left[0] < -0.2, 2),
+        (2.0, 1.0, left[0] > 0.2, 3),
+    ];
+    for (gx, gy, active, dir) in arms {
+        let ax = jx + gx * cell + gap * 0.5;
+        let ay = jy + gy * cell + gap * 0.5;
+        ui.rounded(ax, ay, arm, arm, pad_r, if active { act_fill } else { idle_fill });
+        if active {
+            ui.stroke_rounded(ax, ay, arm, arm, pad_r, 1.6, act_stroke);
+        } else {
+            ui.border(ax, ay, arm, arm, pad_r, idle_stroke);
+        }
+        let mid_x = ax + arm * 0.5;
+        let mid_y = ay + arm * 0.5;
+        let step_t = (arm * 0.056).clamp(1.4, 2.6);
+        let ac = if active { color::hex(0xFFFFFF, 255) } else { arrow_idle };
+        for s in 0..5u8 {
+            let k = f32::from(s);
+            let span = (5.0 - k) * step_t * 1.25;
+            match dir {
+                0 => {
+                    ui.fill(mid_x - span * 0.5 + 0.8, mid_y + (2.0 - k) * step_t + 0.8, span, step_t, arrow_shadow);
+                    ui.fill(mid_x - span * 0.5, mid_y + (2.0 - k) * step_t, span, step_t, ac);
+                }
+                1 => {
+                    ui.fill(mid_x - span * 0.5 + 0.8, mid_y + (k - 3.0) * step_t + 0.8, span, step_t, arrow_shadow);
+                    ui.fill(mid_x - span * 0.5, mid_y + (k - 3.0) * step_t, span, step_t, ac);
+                }
+                2 => {
+                    ui.fill(mid_x + (2.0 - k) * step_t + 0.8, mid_y - span * 0.5 + 0.8, step_t, span, arrow_shadow);
+                    ui.fill(mid_x + (2.0 - k) * step_t, mid_y - span * 0.5, step_t, span, ac);
+                }
+                _ => {
+                    ui.fill(mid_x + (k - 3.0) * step_t + 0.8, mid_y - span * 0.5 + 0.8, step_t, span, arrow_shadow);
+                    ui.fill(mid_x + (k - 3.0) * step_t, mid_y - span * 0.5, step_t, span, ac);
+                }
+            }
+        }
+    }
+}
+
 pub fn draw_goy_hud(
     tc: &crate::touch::TouchControls,
     b: &mut HudBatch,
@@ -1492,49 +1577,7 @@ pub fn draw_goy_hud(
             let jx = rx + (rw - side) * 0.5;
             let jy = ry + (rh - side) * 0.5;
             if is_dpad {
-                let cell = side / 3.0;
-                let gap = (cell * 0.09).clamp(2.0, 4.0);
-                let arm = (cell - gap).max(8.0);
-                let pad_r = (arm * 0.16).clamp(3.0, 6.0);
-                let idle_fill = color::with_alpha(js.base_color, (js.base_opacity * 1.05).min(0.85) * alpha);
-                let idle_stroke = color::with_alpha(js.base_stroke_color, (js.base_opacity + 0.18).min(0.95) * alpha);
-                let act_fill = color::with_alpha(color::hex(0x1D4ED8, 255), 0.86 * alpha);
-                let act_stroke = color::with_alpha(color::hex(0x38BDF8, 255), 0.98 * alpha);
-                let arrow_idle = color::with_alpha(text_c, 0.88 * alpha);
-                let arrow_act = color::with_alpha(color::hex(0xFFFFFF, 255), alpha);
-                // Subtle center anchor
-                let cx0 = jx + cell + gap * 0.5;
-                let cy0 = jy + cell + gap * 0.5;
-                ui.rounded(cx0, cy0, arm, arm, pad_r, color::with_alpha(js.base_color, 0.28 * alpha));
-                let dot = (arm * 0.18).clamp(3.0, 6.0);
-                ui.rounded(cx0 + (arm - dot) * 0.5, cy0 + (arm - dot) * 0.5, dot, dot, dot * 0.5, color::with_alpha(js.base_stroke_color, 0.35 * alpha));
-                // 4 directional arms (0=up, 1=down, 2=left, 3=right)
-                let arms = [
-                    (1.0f32, 0.0f32, state.left[1] > 0.2, 0u8),
-                    (1.0, 2.0, state.left[1] < -0.2, 1),
-                    (0.0, 1.0, state.left[0] < -0.2, 2),
-                    (2.0, 1.0, state.left[0] > 0.2, 3),
-                ];
-                for (gx, gy, active, dir) in arms {
-                    let ax = jx + gx * cell + gap * 0.5;
-                    let ay = jy + gy * cell + gap * 0.5;
-                    ui.rounded(ax, ay, arm, arm, pad_r, if active { act_fill } else { idle_fill });
-                    ui.stroke_rounded(ax, ay, arm, arm, pad_r, if active { 1.6 } else { 1.2 }, if active { act_stroke } else { idle_stroke });
-                    let mid_x = ax + arm * 0.5;
-                    let mid_y = ay + arm * 0.5;
-                    let step_t = (arm * 0.055).clamp(1.4, 2.8);
-                    let ac = if active { arrow_act } else { arrow_idle };
-                    for s in 0..4u8 {
-                        let k = f32::from(s);
-                        let span = (4.0 - k) * step_t * 1.45;
-                        match dir {
-                            0 => ui.fill(mid_x - span * 0.5, mid_y + (1.5 - k) * step_t, span, step_t, ac),
-                            1 => ui.fill(mid_x - span * 0.5, mid_y + (k - 2.5) * step_t, span, step_t, ac),
-                            2 => ui.fill(mid_x + (1.5 - k) * step_t, mid_y - span * 0.5, step_t, span, ac),
-                            _ => ui.fill(mid_x + (k - 2.5) * step_t, mid_y - span * 0.5, step_t, span, ac),
-                        }
-                    }
-                }
+                draw_mojo_dpad(&mut ui, jx, jy, side, state.left, js, alpha);
             } else {
             let base_fill = color::with_alpha(js.base_color, js.base_opacity * alpha);
             let base_stroke = color::with_alpha(js.base_stroke_color, js.base_opacity * alpha);
@@ -1636,9 +1679,27 @@ pub fn draw_goy_hud(
         } else {
             p.stroke_color
         };
-        let fill_c = color::with_alpha(raw_fill, alpha);
-        let stroke_c = color::with_alpha(raw_stroke, alpha);
-        let shadow_c = color::with_alpha(p.shadow_color, alpha);
+        let (fill_a, stroke_a, text_a) = if is_goy_system {
+            let fa = if held {
+                (alpha * 0.80).clamp(0.45, 0.88)
+            } else if toggled {
+                (alpha * 0.78).clamp(0.45, 0.86)
+            } else {
+                alpha * 0.44
+            };
+            let sa = if held || toggled {
+                (alpha * 1.05).clamp(0.58, 0.98)
+            } else {
+                (alpha * 0.62).clamp(0.16, 0.80)
+            };
+            let ta = (alpha * 1.22).clamp(0.0, 0.97);
+            (fa, sa, ta)
+        } else {
+            (alpha, alpha, alpha)
+        };
+        let fill_c = color::with_alpha(raw_fill, fill_a);
+        let stroke_c = color::with_alpha(raw_stroke, stroke_a);
+        let shadow_c = color::with_alpha(p.shadow_color, fill_a);
         ui.goy_box(
             rx,
             ry,
@@ -1647,14 +1708,25 @@ pub fn draw_goy_hud(
             p.shape,
             p.roundness,
             fill_c,
-            p.stroke_size,
+            if held || toggled { p.stroke_size.max(1.5) } else { p.stroke_size },
             p.stroke_margin,
             p.stroke_roundness,
             stroke_c,
             0.0,
             shadow_c,
         );
-        let fg_col = color::with_alpha(text_c, alpha);
+        if toggled {
+            let bw = (rw - 8.0).max(4.0);
+            ui.rounded(
+                rx + 4.0,
+                ry + rh - 3.2,
+                bw,
+                2.0,
+                1.0,
+                color::with_alpha(color::hex(0x22D3EE, 255), text_a),
+            );
+        }
+        let fg_col = color::with_alpha(text_c, text_a);
         draw_button_icon_and_label(&mut ui, [rx, ry, rw, rh], p.icon_id, &label, fg_col);
     }
 
@@ -1787,16 +1859,20 @@ impl TouchUi {
             p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
         };
 
-        let (btn_w, btn_h) = if settings.control_style == ControlStyle::Mcpe {
-            (44.0, 36.0)
-        } else {
-            (38.0, 38.0)
-        };
+        let is_mcpe_btn = settings.control_style == ControlStyle::Mcpe;
+        let (btn_w, btn_h) = if is_mcpe_btn { (44.0, 36.0) } else { (28.0, 28.0) };
         let max_btn_x = (w - btn_w - 4.0).max(4.0);
         let max_btn_y = (h - btn_h - 4.0).max(4.0);
         let btn_x = (settings.floating_menu_pos[0] * w).clamp(4.0, max_btn_x);
         let btn_y = (settings.floating_menu_pos[1] * h).clamp(4.0, max_btn_y);
-        let btn_rect = [btn_x, btn_y, btn_w, btn_h];
+        // Slightly expanded hit box on the tiny MJ-style gear so thumb taps stay effortless.
+        let hit_pad = if is_mcpe_btn { 0.0 } else { 5.0 };
+        let btn_rect = [
+            btn_x - hit_pad,
+            btn_y - hit_pad,
+            btn_w + hit_pad * 2.0,
+            btn_h + hit_pad * 2.0,
+        ];
 
         if let Some((drag_id, offset, mut moved)) = self.floating_drag {
             if drag_id == id {
@@ -1809,7 +1885,7 @@ impl TouchUi {
                         }
                         if moved {
                             settings.floating_menu_pos = [
-                                (nx / w.max(1.0)).clamp(0.005, (max_btn_x / w.max(1.0)).clamp(0.005, 0.96)),
+                                (nx / w.max(1.0)).clamp(0.005, (max_btn_x / w.max(1.0)).clamp(0.005, 0.98)),
                                 (ny / h.max(1.0)).clamp(0.005, (max_btn_y / h.max(1.0)).clamp(0.005, 0.94)),
                             ];
                         }
@@ -1848,7 +1924,11 @@ impl TouchUi {
             }
         }
 
-        if phase == TouchPhase::Started && !self.expanded && inside(btn_rect) {
+        if phase == TouchPhase::Started
+            && !self.expanded
+            && !(self.floating_menu && !is_mcpe_btn)
+            && inside(btn_rect)
+        {
             self.floating_drag = Some((id, [p[0] - btn_x, p[1] - btn_y], false));
             return Some(InGameMenuAction::Close);
         }
@@ -2472,15 +2552,15 @@ impl TouchUi {
         let open_ease = 1.0 - (1.0 - open_t).powi(3);
 
         let _theme = crate::ui_theme::active_theme();
-        let surface_bg = color::hex(0x090F1A, 240);
-        let card_bg = color::hex(0x111B2D, 232);
-        let card_sel = color::hex(0x152B46, 244);
-        let border_c = color::hex(0x22344E, 225);
-        let accent = color::hex(0x38BDF8, 255);
-        let accent_hi = color::hex(0x7DD3FC, 255);
-        let accent_fg = color::hex(0x06111F, 255);
-        let text_c = color::hex(0xF1F5F9, 255);
-        let muted_c = color::hex(0x94A3B8, 255);
+        let surface_bg = color::hex(0x050912, 242);
+        let card_bg = color::hex(0x0C1526, 234);
+        let card_sel = color::hex(0x0F2B47, 246);
+        let border_c = color::hex(0x1D3350, 228);
+        let accent = color::hex(0x22D3EE, 255);
+        let accent_hi = color::hex(0x67E8F9, 255);
+        let accent_fg = color::hex(0x040A14, 255);
+        let text_c = color::hex(0xF4F7FB, 255);
+        let muted_c = color::hex(0x94A8C2, 255);
         let danger_c = color::hex(0xEF4444, 255);
 
         let bubble_alpha = if self.floating_menu {
@@ -2543,66 +2623,37 @@ impl TouchUi {
                     ui.fill(dx_i + 1.0, dot_y + 1.0, dot_sz, dot_sz, dot_sh);
                     ui.fill(dx_i, dot_y, dot_sz, dot_sz, dot_fg);
                 }
-            } else {
-                // Compact translucent MojoLauncher-style settings gear button
-                let btn_w = 38.0;
-                let btn_h = 38.0;
+            } else if !self.floating_menu {
+                // Minimal tiny MJ/MojoLauncher-style side settings gear button
+                let btn_w = 28.0;
+                let btn_h = 28.0;
                 let btn_x =
                     (settings.floating_menu_pos[0] * w).clamp(4.0, (w - btn_w - 4.0).max(4.0));
                 let btn_y =
                     (settings.floating_menu_pos[1] * h).clamp(4.0, (h - btn_h - 4.0).max(4.0));
-                ui.rounded(
-                    btn_x + 1.0,
-                    btn_y + 2.0,
-                    btn_w,
-                    btn_h,
-                    10.0,
-                    rgba(0, 0, 0, (105.0 * bubble_alpha).round() as u8),
-                );
+                let r = btn_w * 0.5;
                 ui.rounded(
                     btn_x,
                     btn_y,
                     btn_w,
                     btn_h,
-                    10.0,
-                    color::with_alpha(
-                        if self.floating_menu {
-                            accent
-                        } else {
-                            rgba(14, 19, 27, 168)
-                        },
-                        bubble_alpha,
-                    ),
+                    r,
+                    rgba(10, 14, 22, (124.0 * bubble_alpha).round() as u8),
                 );
-                ui.stroke_rounded(
+                ui.border(
                     btn_x,
                     btn_y,
                     btn_w,
                     btn_h,
-                    10.0,
-                    1.3,
-                    color::with_alpha(
-                        if self.floating_menu {
-                            text_c
-                        } else {
-                            rgba(203, 213, 225, 195)
-                        },
-                        bubble_alpha,
-                    ),
+                    r,
+                    rgba(255, 255, 255, (128.0 * bubble_alpha).round() as u8),
                 );
                 ui.icon(
                     Icon::Gear,
-                    btn_x + (btn_w - 20.0) * 0.5,
-                    btn_y + (btn_h - 20.0) * 0.5,
-                    20.0,
-                    color::with_alpha(
-                        if self.floating_menu {
-                            accent_fg
-                        } else {
-                            text_c
-                        },
-                        bubble_alpha,
-                    ),
+                    btn_x + (btn_w - 16.0) * 0.5,
+                    btn_y + (btn_h - 16.0) * 0.5,
+                    16.0,
+                    rgba(241, 245, 249, (226.0 * bubble_alpha).round() as u8),
                 );
             }
         }
@@ -2625,8 +2676,8 @@ impl TouchUi {
 
         // Header
         ui.icon(Icon::Gear, dx + 12.0, dy + 14.0, 18.0, accent);
-        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Mojo Controls");
-        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, muted_c, "RustX Launcher");
+        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Mojo Settings");
+        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Mojo Controls • RustX");
         let close_x = dx + dw - 38.0;
         ui.rounded(close_x, dy + 8.0, 30.0, 30.0, 8.0, card_bg);
         ui.border(close_x, dy + 8.0, 30.0, 30.0, 8.0, border_c);
@@ -2773,7 +2824,7 @@ impl TouchUi {
         let fhalf = (cw - 6.0) * 0.5;
         ui.rounded(cx, body_y + 730.0, fhalf, 34.0, 8.0, card_bg);
         ui.border(cx, body_y + 730.0, fhalf, 34.0, 8.0, border_c);
-        ui.centered_fit(Face::SemiBold, 10.2, [cx, body_y + 730.0, fhalf, 34.0], text_c, "Logs");
+        ui.centered_fit(Face::SemiBold, 10.2, [cx, body_y + 730.0, fhalf, 34.0], text_c, "Log Output");
         let fx = cx + fhalf + 6.0;
         ui.rounded(fx, body_y + 730.0, fhalf, 34.0, 8.0, color::hex(0x2A1219, 240));
         ui.border(fx, body_y + 730.0, fhalf, 34.0, 8.0, danger_c);
@@ -3250,9 +3301,18 @@ fn draw_button_icon_and_label(
             );
         }
     } else {
+        let fg_a = (fg_col >> 24) as f32 / 255.0;
+        let font_sz = (rh * 0.29).clamp(8.8, 13.5);
         ui.centered_fit(
             crate::ui_theme::Face::SemiBold,
-            (rh * 0.30).clamp(9.5, 14.5),
+            font_sz,
+            [rx + 3.9, ry + 2.9, (rw - 6.0).max(6.0), (rh - 4.0).max(6.0)],
+            rgba(0, 0, 0, (175.0 * fg_a).round() as u8),
+            label,
+        );
+        ui.centered_fit(
+            crate::ui_theme::Face::SemiBold,
+            font_sz,
             [rx + 3.0, ry + 2.0, (rw - 6.0).max(6.0), (rh - 4.0).max(6.0)],
             fg_col,
             label,
@@ -3681,11 +3741,22 @@ pub fn draw_hud_editor(
         if tc.settings.control_style == ControlStyle::GoyControl
             && c == Control::Move
         {
-            // Draw GoyControl Customizable Joystick (Base Area + Inner Stick) identically to in-game
+            // Draw Mojo D-Pad or Analog Joystick identically to in-game
             let js = &tc.settings.joystick_style;
             let side = rw.min(rh);
             let jx = rx + (rw - side) * 0.5;
             let jy = ry + (rh - side) * 0.5;
+            if tc.settings.mode == crate::touch::Mode::Dpad {
+                draw_mojo_dpad(
+                    &mut ui,
+                    jx,
+                    jy,
+                    side,
+                    [0.0, 0.0],
+                    js,
+                    p.opacity.clamp(0.25, 1.0) * if vis { 1.0 } else { 0.45 },
+                );
+            } else {
             let base_fill = color::with_alpha(
                 js.base_color,
                 js.base_opacity * if vis { 1.0 } else { 0.45 },
@@ -3705,6 +3776,7 @@ pub fn draw_hud_editor(
             ui.rounded(kx, ky, kside, kside, kr, stick_fill);
             if js.stick_stroke > 0.1 {
                 ui.stroke_rounded(kx, ky, kside, kside, kr, js.stick_stroke, stick_stroke);
+            }
             }
         } else if tc.settings.control_style == ControlStyle::GoyControl {
             let fill_c = color::with_alpha(p.button_color, alpha);

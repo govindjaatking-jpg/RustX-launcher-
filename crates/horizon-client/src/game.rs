@@ -21437,9 +21437,9 @@ fn ensure_factory_touch_layout() {
     if path.exists() {
         return;
     }
-    let settings = horizon_client::touch::Settings::default_mcpe();
+    let settings = horizon_client::touch::Settings::default_goycontrol();
     if let Err(error) = settings.save_to(path) {
-        log::warn!("Cannot write the factory MCPE touch layout: {error}");
+        log::warn!("Cannot write the factory Mojo touch layout: {error}");
     }
 }
 

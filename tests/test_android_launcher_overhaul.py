@@ -616,7 +616,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub resolution_scale_percent: u32,", layout)
         self.assertIn("pub fn control_icon_from_id(", touch_ui)
         self.assertIn("fn draw_preview_brackets(", touch_ui)
-        self.assertIn('"Mojo Controls"', touch_ui)
+        self.assertIn('"Mojo Settings"', touch_ui)
         self.assertIn("SetResolutionScale(u32),", touch_ui)
         self.assertIn("ToggleGameAnimations,", touch_ui)
 
@@ -752,8 +752,8 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertNotIn('#[cfg(not(target_os = "android"))]\n        batch.depth_since', preview_fn)
         self.assertIn("let is_2d = corners.iter().all(|v| v.depth == 0.0);", hud)
 
-        # 4. Top-center draggable & screen-clamped floating menu button (clear of ESC) + Send Key in drawer
-        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.48, 0.02]\n}", layout)
+        # 4. Compact side-edge draggable & screen-clamped floating gear button + Send Key in drawer
+        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.955, 0.025]\n}", layout)
         self.assertIn("let total_dots_w = dot_sz * 3.0 + dot_gap * 2.0;", touch_ui)
         self.assertIn('"Send Key (Keyboard / Mouse / Action)"', touch_ui)
 

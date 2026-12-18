@@ -43,11 +43,11 @@ fn my3_border() -> u32 {
 }
 #[inline]
 fn mc_diamond_accent() -> u32 {
-    color::hex(0x60A5FA, 255)
+    horizon_client::ui_theme::active_theme().accent
 }
 #[inline]
 fn mc_diamond_soft() -> u32 {
-    color::hex(0x0E2340, 242)
+    color::hex(0x07182E, 240)
 }
 #[inline]
 fn my3_nav_active() -> u32 {
@@ -126,7 +126,7 @@ impl Default for AnimState {
             shimmer_phase: 0.0,
             section_expand: [0.0; 3],
             theme_pulse: 1.0,
-            intro_start: Some(std::time::Instant::now()),
+            intro_start: None,
             intro_elapsed: 0.0,
             intro_done: false,
             switches: std::collections::HashMap::new(),
@@ -1309,7 +1309,7 @@ impl Launcher {
             eq_btn_rect[1],
             eq_btn_rect[2],
             eq_btn_rect[3],
-            7.0,
+            9.0,
             my3_surface(),
         );
         ui.stroke_rounded(
@@ -1317,12 +1317,12 @@ impl Launcher {
             eq_btn_rect[1],
             eq_btn_rect[2],
             eq_btn_rect[3],
-            7.0,
-            2.0,
+            9.0,
+            1.2,
             my3_border(),
         );
         ui.icon(
-            Icon::MenuEquals,
+            Icon::Gamepad,
             eq_btn_rect[0] + 12.0,
             eq_btn_rect[1] + 12.0,
             18.0,
@@ -1345,8 +1345,8 @@ impl Launcher {
         );
 
         // Top-right Account Selector with avatar head, username, and chevron.
-        ui.rounded(pill_x, pill_y, pill_w, pill_h, 8.0, my3_surface());
-        ui.stroke_rounded(pill_x, pill_y, pill_w, pill_h, 8.0, 2.0, my3_border());
+        ui.rounded(pill_x, pill_y, pill_w, pill_h, 10.0, my3_surface());
+        ui.stroke_rounded(pill_x, pill_y, pill_w, pill_h, 10.0, 1.2, my3_border());
         ui.avatar_head_2d(pill_x + 7.0, pill_y + 7.0, 28.0, &account_name);
         if self.login.signed_in {
             ui.rounded(pill_x + 27.0, pill_y + 27.0, 9.0, 9.0, 4.5, my3_bg());
@@ -1387,8 +1387,9 @@ impl Launcher {
             188.0
         };
         let rail_h = (h - 66.0).max(40.0);
-        ui.m3_tonal_card(6.0, 56.0, sidebar_w - 8.0, rail_h, 10.0, false);
-        ui.stroke_rounded(6.0, 56.0, sidebar_w - 8.0, rail_h, 10.0, 2.0, my3_border());
+        ui.fill(10.0, 53.0, (w - 20.0).max(40.0), 1.0, color::with_alpha(my3_accent(), 0.20));
+        ui.m3_tonal_card(6.0, 58.0, sidebar_w - 8.0, rail_h, 12.0, false);
+        ui.stroke_rounded(6.0, 58.0, sidebar_w - 8.0, rail_h, 12.0, 1.1, my3_border());
         let nav_start_y = 62.0;
         let nav_step = ((h - nav_start_y - 12.0) / Page::ALL.len() as f32).clamp(32.0, 48.0);
         let nav_h = (nav_step - 4.0).clamp(28.0, 44.0);
@@ -1641,9 +1642,10 @@ impl Launcher {
                 let bento_y = notice_y + notice_h + v_gap;
                 let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
 
-                // RustX Launcher Cyber Cobalt banner + Discord CTA
-                ui.rounded(content_x, notice_y, content_w, notice_h, 8.0, mc_diamond_soft());
-                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 8.0, 2.0, mc_diamond_accent());
+                // RustX Launcher Volt Cobalt banner + Discord CTA
+                ui.rounded(content_x, notice_y, content_w, notice_h, 10.0, mc_diamond_soft());
+                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 10.0, 1.2, color::with_alpha(mc_diamond_accent(), 0.65));
+                ui.rounded(content_x + 2.0, notice_y + 6.0, 3.0, (notice_h - 12.0).max(10.0), 1.5, mc_diamond_accent());
                 let (disc_r, text_w) = if narrow_play {
                     (
                         [content_x + 12.0, notice_y + 42.0, (content_w - 24.0).max(96.0), 38.0],
@@ -1668,7 +1670,7 @@ impl Launcher {
                     notice_y + 6.0,
                     text_w,
                     mc_diamond_accent(),
-                    "RUSTX LAUNCHER • CYBER COBALT EDITION",
+                    "RUSTX LAUNCHER • VOLT COBALT EDITION",
                 );
                 ui.text_clipped(
                     Face::Regular,
@@ -1698,9 +1700,17 @@ impl Launcher {
                 );
                 self.targets.push((disc_r, Action::Discord));
 
-                // 1. Obsidian Minecraft Hero Banner Card with crisp 2px pixel frame & Split Button CTA
+                // 1. Volt Cobalt Hero Banner Card with sleek glass rim & glowing Split Button CTA
                 ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
-                ui.stroke_rounded(content_x, card_y, content_w, hero_h, 18.0, 2.0, my3_border());
+                ui.stroke_rounded(content_x, card_y, content_w, hero_h, 18.0, 1.2, color::with_alpha(my3_accent(), 0.34));
+                ui.rounded(
+                    content_x + 13.0,
+                    card_y + 11.0,
+                    52.0,
+                    52.0,
+                    16.0,
+                    color::with_alpha(my3_accent(), 0.14),
+                );
                 ui.rounded(
                     content_x + 16.0,
                     card_y + 14.0,
@@ -1708,6 +1718,14 @@ impl Launcher {
                     46.0,
                     14.0,
                     my3_accent_soft(),
+                );
+                ui.border(
+                    content_x + 16.0,
+                    card_y + 14.0,
+                    46.0,
+                    46.0,
+                    14.0,
+                    color::with_alpha(my3_accent(), 0.52),
                 );
                 ui.icon(
                     Icon::HorizonLogo,
@@ -2841,7 +2859,7 @@ impl Launcher {
                 0.55
             };
             let loading_progress = (0.45f32 + session_prog).clamp(0.0, 1.0);
-            if loading_progress >= 0.999 && self.anim.intro_elapsed >= 1.55 {
+            if loading_progress >= 0.999 && self.anim.intro_elapsed >= 1.85 {
                 self.anim.intro_done = true;
             } else {
                 let intro_status = if self.session_worker.is_some() {
@@ -2852,9 +2870,9 @@ impl Launcher {
                     ""
                 };
                 ui.draw_horizon_intro(self.anim.intro_elapsed, loading_progress, intro_status);
-                if loading_progress >= 0.999 {
-                    self.targets.clear();
-                    self.list_targets.clear();
+                self.targets.clear();
+                self.list_targets.clear();
+                if loading_progress >= 0.999 && self.anim.intro_elapsed >= 0.35 {
                     self.targets.push(([0.0, 0.0, w, h], Action::SkipIntro));
                 }
             }

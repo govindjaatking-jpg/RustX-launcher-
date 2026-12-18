@@ -221,8 +221,20 @@ impl Config {
             }
             if config.theme.preset == horizon_client::ui_theme::ThemePreset::ObsidianViolet {
                 config.theme.apply_preset(horizon_client::ui_theme::ThemePreset::CyberCyan);
+                config.theme.background_mode =
+                    horizon_client::ui_theme::BackgroundMode::Gradient;
             }
             config.apply_experimental_to_game(home);
+            let _ = config.save(home);
+        }
+        // Upgrade untouched earlier Cyber Cobalt (#08111F) defaults once to the Volt Cobalt palette.
+        if config.theme.preset == horizon_client::ui_theme::ThemePreset::CyberCyan
+            && config.theme.custom_bg_hex.eq_ignore_ascii_case("#08111F")
+        {
+            config
+                .theme
+                .apply_preset(horizon_client::ui_theme::ThemePreset::CyberCyan);
+            config.theme.background_mode = horizon_client::ui_theme::BackgroundMode::Gradient;
             let _ = config.save(home);
         }
         config.name = truncate_player_name(&config.name);

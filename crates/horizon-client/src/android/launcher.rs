@@ -189,7 +189,7 @@ impl Launcher {
         );
         let touch_file = game_home.join("horizon-touch.json");
         if !touch_file.exists() {
-            let touch = horizon_client::touch::Settings::default_mcpe();
+            let touch = horizon_client::touch::Settings::default_goycontrol();
             if let Some(dir) = touch_file.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }

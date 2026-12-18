@@ -1731,6 +1731,25 @@ impl<'a> Ui<'a> {
             theme.text_primary
         };
 
+        // Soft electric outer glow behind primary accent CTA
+        if accent && !theme.is_light {
+            self.rounded(
+                x - 2.0,
+                y - 1.5,
+                total_w + 4.0,
+                h + 4.0,
+                11.5,
+                color::with_alpha(theme.accent, 0.22),
+            );
+            self.rounded(
+                x - 4.0,
+                y - 2.5,
+                total_w + 8.0,
+                h + 7.0,
+                13.5,
+                color::with_alpha(theme.accent, 0.09),
+            );
+        }
         // Leading primary segment: outer-left 10dp, inner-right 4dp
         self.rounded(lead_r[0], lead_r[1], lead_r[2], lead_r[3], 9.0, bg_lead);
         self.rounded(
@@ -1741,7 +1760,15 @@ impl<'a> Ui<'a> {
             4.0,
             bg_lead,
         );
-        if !accent {
+        if accent {
+            self.fill(
+                lead_r[0] + 6.0,
+                lead_r[1] + 1.0,
+                (lead_r[2] - 10.0).max(4.0),
+                1.2,
+                color::with_alpha(color::hex(0xFFFFFF, 255), 0.42),
+            );
+        } else {
             self.border(lead_r[0], lead_r[1], lead_r[2], lead_r[3], 9.0, theme.border);
         }
 
@@ -3087,6 +3114,103 @@ impl<'a> Ui<'a> {
             orb2_h * 0.48,
             color::with_alpha(theme.surface_selected, if theme.is_light { 0.22 } else { 0.28 }),
         );
+
+        // Subtle Volt diagonal light streaks & micro-grid shimmer on dark themes
+        if !theme.is_light {
+            let beam_shift = (t * 0.28).sin() * w * 0.08;
+            self.draw_volt_segment(
+                [x + w * 0.12 + beam_shift, y - 20.0],
+                [x + w * 0.42 + beam_shift, y + h + 20.0],
+                (w * 0.075).clamp(28.0, 72.0),
+                color::with_alpha(theme.accent, 0.032 + 0.014 * wave_a),
+            );
+            self.draw_volt_segment(
+                [x + w * 0.68 - beam_shift * 0.7, y - 20.0],
+                [x + w * 0.94 - beam_shift * 0.7, y + h + 20.0],
+                (w * 0.055).clamp(22.0, 56.0),
+                color::with_alpha(theme.accent, 0.026 + 0.012 * wave_b),
+            );
+            let step = 48.0;
+            let dot_c = color::with_alpha(theme.accent, 0.065);
+            let mut gy = y + 24.0;
+            while gy < y + h - 8.0 {
+                let mut gx = x + 24.0;
+                while gx < x + w - 8.0 {
+                    self.fill(gx, gy, 1.5, 1.5, dot_c);
+                    gx += step;
+                }
+                gy += step;
+            }
+        }
+    }
+
+    fn draw_volt_segment(&mut self, a: [f32; 2], b: [f32; 2], thickness: f32, col: u32) {
+        if (col >> 24) == 0 || thickness <= 0.05 {
+            return;
+        }
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let len = dx.hypot(dy);
+        if len <= 0.05 {
+            return;
+        }
+        let Some(white) = self.atlas.sprites.get("horizon/white").copied() else {
+            return;
+        };
+        let uv = [[(white.u0 + white.u1) * 0.5, (white.v0 + white.v1) * 0.5]; 4];
+        let nx = -dy / len * (thickness * 0.5);
+        let ny = dx / len * (thickness * 0.5);
+        let k = self.density / self.scale;
+        let to_gui = |px: f32, py: f32| [px * k, py * k];
+        self.batch.quad(
+            [
+                to_gui(a[0] + nx, a[1] + ny),
+                to_gui(b[0] + nx, b[1] + ny),
+                to_gui(b[0] - nx, b[1] - ny),
+                to_gui(a[0] - nx, a[1] - ny),
+            ],
+            uv,
+            col,
+        );
+    }
+
+    fn draw_volt_bolt(
+        &mut self,
+        pts: &[[f32; 2]],
+        progress: f32,
+        thickness: f32,
+        glow_c: u32,
+        core_c: u32,
+        alpha: f32,
+    ) {
+        let prog = progress.clamp(0.0, 1.0);
+        let a = alpha.clamp(0.0, 1.0);
+        if pts.len() < 2 || prog <= 0.005 || a <= 0.01 {
+            return;
+        }
+        let mut total = 0.0f32;
+        for w in pts.windows(2) {
+            total += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        }
+        if total <= 0.1 {
+            return;
+        }
+        let mut rem = total * prog;
+        for w in pts.windows(2) {
+            if rem <= 0.0 {
+                break;
+            }
+            let seg = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            let frac = if seg <= 0.05 { 1.0 } else { (rem / seg).clamp(0.0, 1.0) };
+            let end = [
+                w[0][0] + (w[1][0] - w[0][0]) * frac,
+                w[0][1] + (w[1][1] - w[0][1]) * frac,
+            ];
+            self.draw_volt_segment(w[0], end, thickness * 4.2, color::with_alpha(glow_c, 0.20 * a));
+            self.draw_volt_segment(w[0], end, thickness * 2.0, color::with_alpha(glow_c, 0.62 * a));
+            self.draw_volt_segment(w[0], end, thickness * 0.72, color::with_alpha(core_c, 0.96 * a));
+            rem -= seg;
+        }
     }
 
     /// One pixel-art cell block of the Horizon sunset, in grid units.
@@ -3488,19 +3612,39 @@ impl<'a> Ui<'a> {
     /// and subtle `outlineVariant` keyline (no harsh 1px neon borders).
     pub fn m3_tonal_card(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, elevated: bool) {
         let theme = active_theme();
+        if !theme.is_light && elevated {
+            self.rounded(
+                x,
+                y + 3.0,
+                w,
+                h,
+                radius,
+                color::hex(0x000000, 105),
+            );
+        }
         let bg = if elevated {
             theme.surface
         } else {
             theme.surface_dim
         };
         self.rounded(x, y, w, h, radius, bg);
+        if !theme.is_light && w > 24.0 && h > 16.0 {
+            let inset = (radius * 0.65).clamp(4.0, 14.0);
+            self.fill(
+                x + inset,
+                y + 1.0,
+                (w - inset * 2.0).max(4.0),
+                1.0,
+                color::with_alpha(color::hex(0xFFFFFF, 255), if elevated { 0.08 } else { 0.045 }),
+            );
+        }
         self.border(
             x,
             y,
             w,
             h,
             radius,
-            color::with_alpha(theme.border, if elevated { 0.55 } else { 0.38 }),
+            color::with_alpha(theme.border, if elevated { 0.72 } else { 0.52 }),
         );
     }
 
@@ -3521,121 +3665,294 @@ impl<'a> Ui<'a> {
             return;
         }
         let glow = active_theme().accent;
-        let ring_t = motion::ease_out_cubic((elapsed / 0.55).clamp(0.0, 1.0));
-        let ring_r = size * (0.56 + 0.08 * ring_t);
+        let impact_t = ((elapsed - 0.14) / 0.52).clamp(0.0, 1.0);
+        if impact_t <= 0.0 {
+            return;
+        }
+        let pop = motion::ease_out_back(impact_t);
+        let ring_t = motion::ease_out_cubic(impact_t);
+        let pulse = (elapsed * 4.2).sin() * 0.5 + 0.5;
+
+        // Expanding Volt shockwave rings right after lightning impact
+        for (delay, scale_end, thick) in [(0.16f32, 1.55f32, 2.2f32), (0.28, 1.92, 1.3)] {
+            let wt = ((elapsed - delay) / 0.62).clamp(0.0, 1.0);
+            if wt > 0.0 && wt < 1.0 {
+                let we = motion::ease_out_cubic(wt);
+                let rr = size * (0.50 + scale_end * 0.50 * we);
+                let wa = (1.0 - wt) * (1.0 - wt) * 0.72 * a;
+                self.stroke_rounded(
+                    cx - rr,
+                    cy - rr,
+                    rr * 2.0,
+                    rr * 2.0,
+                    rr * 0.34,
+                    thick,
+                    color::with_alpha(glow, wa),
+                );
+            }
+        }
+
+        // Layered electric halo badge behind the RX voxel logo
+        let outer_r = size * (0.72 + 0.06 * pulse);
+        self.rounded(
+            cx - outer_r,
+            cy - outer_r,
+            outer_r * 2.0,
+            outer_r * 2.0,
+            outer_r * 0.42,
+            color::with_alpha(glow, 0.11 * ring_t * a),
+        );
+        let ring_r = size * (0.58 + 0.04 * ring_t);
         self.rounded(
             cx - ring_r,
             cy - ring_r,
             ring_r * 2.0,
             ring_r * 2.0,
-            ring_r * 0.36,
-            color::with_alpha(glow, 0.16 * ring_t * a),
+            ring_r * 0.32,
+            color::with_alpha(color::hex(0x061022, 255), 0.90 * ring_t * a),
         );
         self.stroke_rounded(
             cx - ring_r,
             cy - ring_r,
             ring_r * 2.0,
             ring_r * 2.0,
-            ring_r * 0.36,
-            1.5,
-            color::with_alpha(glow, 0.45 * ring_t * a),
+            ring_r * 0.32,
+            1.8,
+            color::with_alpha(glow, (0.68 + 0.25 * pulse) * ring_t * a),
         );
 
-        let pop = motion::ease_out_quint((elapsed / 0.50).clamp(0.0, 1.0));
-        let reveal = motion::ease_out_cubic((elapsed / 0.85).clamp(0.0, 1.0));
-        let logo = size * (0.88 + 0.12 * pop);
-        self.draw_horizon_logo_art(cx - logo * 0.5, cy - logo * 0.5, logo, a, reveal);
+        // Crisp electric corner tech brackets
+        let br_off = ring_r + 8.0 + (1.0 - ring_t) * 14.0;
+        let br_len = (size * 0.17).clamp(10.0, 16.0);
+        let br_c = color::with_alpha(color::hex(0x67E8F9, 255), 0.85 * ring_t * a);
+        for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let bx = cx + sx * br_off;
+            let by = cy + sy * br_off;
+            self.fill(if sx < 0.0 { bx } else { bx - br_len }, by, br_len, 1.8, br_c);
+            self.fill(bx, if sy < 0.0 { by } else { by - br_len }, 1.8, br_len, br_c);
+        }
+
+        let reveal = motion::ease_out_quint(((elapsed - 0.16) / 0.42).clamp(0.0, 1.0));
+        let logo = size * (0.62 + 0.38 * pop).max(0.1);
+        self.draw_horizon_logo_art(cx - logo * 0.5, cy - logo * 0.5, logo, a * ring_t, reveal);
     }
 
-    /// Renders a clean, modern, minimal animated RustX Launcher intro screen centered on the
-    /// RustX voxel-cube logo with real initialization progress and smooth cross-dissolve.
+    /// Renders the Volt-style animated RustX Launcher startup sequence: twin electric lightning
+    /// bolts striking center, impact shockwave, glowing RX emblem lock-in, wordmark surge,
+    /// shimmering progress bar, and smooth zoom-fade dissolve.
     pub fn draw_horizon_intro(&mut self, elapsed: f32, loading_progress: f32, status_text: &str) {
         let real_prog = loading_progress.clamp(0.0, 1.0);
-        let dissolve = if real_prog >= 0.999 && elapsed > 1.15 {
-            1.0 - motion::ease_out_cubic(((elapsed - 1.15) / 0.40).clamp(0.0, 1.0))
+        let dissolve_t = if real_prog >= 0.999 && elapsed > 1.42 {
+            ((elapsed - 1.42) / 0.43).clamp(0.0, 1.0)
         } else {
-            1.0
+            0.0
         };
+        let dissolve = 1.0 - motion::ease_out_cubic(dissolve_t);
         if dissolve <= 0.01 {
             return;
         }
         let theme = active_theme();
+        let accent = theme.accent;
+        let bright = color::hex(0x67E8F9, 255);
+        let white = color::hex(0xFFFFFF, 255);
         let (w, h) = (self.w, self.h);
-        self.fill(
+
+        // Deep obsidian Volt void with subtle vertical gradient glow
+        self.fill_gradient(
             0.0,
             0.0,
             w,
             h,
-            color::with_alpha(theme.bg_solid, 0.97 * dissolve),
+            GradientDirection::Vertical,
+            color::with_alpha(color::hex(0x030711, 255), dissolve),
+            color::with_alpha(color::hex(0x02040A, 255), dissolve),
+            Some((0.46, color::with_alpha(color::hex(0x081832, 255), dissolve))),
+            18,
         );
 
         let cx = w * 0.5;
-        let cy = (h * 0.37).clamp(110.0, h - 150.0);
-        let mark_size = (h * 0.19).clamp(64.0, 88.0);
+        let cy = (h * 0.39).clamp(108.0, h - 146.0);
+        let zoom = 1.0 + 0.06 * motion::ease_out_cubic(dissolve_t);
+        let mark_size = (h * 0.21).clamp(68.0, 92.0) * zoom;
+
+        // Ambient radial energy glow expanding behind the emblem
+        let aura_t = motion::ease_out_cubic((elapsed / 0.55).clamp(0.0, 1.0));
+        let aura_w = (w * 0.52).clamp(220.0, 480.0) * aura_t * zoom;
+        let aura_h = (h * 0.48).clamp(160.0, 290.0) * aura_t * zoom;
+        self.rounded(
+            cx - aura_w * 0.5,
+            cy - aura_h * 0.5,
+            aura_w,
+            aura_h,
+            aura_h * 0.48,
+            color::with_alpha(accent, 0.14 * aura_t * dissolve),
+        );
+
+        // Horizontal kinetic Volt surge beam bursting out from center on impact
+        let beam_t = ((elapsed - 0.14) / 0.34).clamp(0.0, 1.0);
+        let beam_fade = 1.0 - ((elapsed - 0.42) / 0.55).clamp(0.0, 1.0);
+        if beam_t > 0.0 && beam_fade > 0.01 {
+            let bw = w * 0.92 * motion::ease_out_quint(beam_t);
+            let ba = beam_fade * beam_fade * dissolve;
+            self.fill(cx - bw * 0.5, cy - 3.0, bw, 6.0, color::with_alpha(accent, 0.20 * ba));
+            self.fill(cx - bw * 0.5, cy - 0.9, bw, 1.8, color::with_alpha(white, 0.78 * ba));
+        }
+
+        // Twin Volt lightning bolts striking from top-right and bottom-left straight into (cx, cy)
+        let strike_prog = motion::ease_out_quint((elapsed / 0.22).clamp(0.0, 1.0));
+        let bolt_fade = if elapsed < 0.24 {
+            1.0
+        } else {
+            1.0 - motion::ease_out_cubic(((elapsed - 0.24) / 0.34).clamp(0.0, 1.0))
+        };
+        if bolt_fade > 0.01 {
+            let top_bolt = [
+                [cx + w * 0.28, -10.0],
+                [cx + w * 0.17, cy - h * 0.26],
+                [cx + w * 0.21, cy - h * 0.20],
+                [cx + w * 0.08, cy - h * 0.09],
+                [cx + w * 0.11, cy - h * 0.05],
+                [cx, cy],
+            ];
+            let bot_bolt = [
+                [cx - w * 0.28, h + 10.0],
+                [cx - w * 0.16, cy + h * 0.25],
+                [cx - w * 0.20, cy + h * 0.19],
+                [cx - w * 0.08, cy + h * 0.08],
+                [cx - w * 0.10, cy + h * 0.04],
+                [cx, cy],
+            ];
+            self.draw_volt_bolt(&top_bolt, strike_prog, 3.0, accent, white, bolt_fade * dissolve);
+            self.draw_volt_bolt(&bot_bolt, strike_prog, 2.4, bright, white, bolt_fade * 0.85 * dissolve);
+        }
+
+        // Subtle secondary side electric arcs flanking the emblem once locked in
+        let arc_env = ((elapsed - 0.42) / 0.20).clamp(0.0, 1.0)
+            * (1.0 - ((elapsed - 1.10) / 0.35).clamp(0.0, 1.0));
+        if arc_env > 0.02 {
+            let flicker = 0.55 + 0.45 * (elapsed * 26.0).sin().abs();
+            let aa = arc_env * flicker * 0.72 * dissolve;
+            let span = mark_size * 0.92;
+            let left_arc = [
+                [cx - span, cy - 8.0],
+                [cx - span - 16.0, cy - 18.0],
+                [cx - span - 11.0, cy + 4.0],
+                [cx - span - 24.0, cy + 16.0],
+            ];
+            let right_arc = [
+                [cx + span, cy + 6.0],
+                [cx + span + 15.0, cy + 16.0],
+                [cx + span + 10.0, cy - 6.0],
+                [cx + span + 23.0, cy - 18.0],
+            ];
+            self.draw_volt_bolt(&left_arc, 1.0, 1.3, accent, white, aa);
+            self.draw_volt_bolt(&right_arc, 1.0, 1.3, accent, white, aa);
+        }
+
+        // Animated Volt RX mark at center
         self.draw_animated_horizon_mark(cx, cy, mark_size, elapsed, dissolve);
 
-        let title_t =
-            motion::ease_out_cubic(((elapsed - 0.18).max(0.0) / 0.42).clamp(0.0, 1.0)) * dissolve;
-        if title_t > 0.02 {
-            let slide = (1.0 - title_t) * 8.0;
-            let title_y = cy + mark_size * 0.68 + slide;
+        // Brief bright cyan-white impact flash right when the bolts collide
+        let flash = 1.0 - ((elapsed - 0.16).abs() / 0.14).clamp(0.0, 1.0);
+        if flash > 0.01 {
+            self.fill(0.0, 0.0, w, h, color::with_alpha(bright, 0.22 * flash * flash * dissolve));
+        }
+
+        // Crisp wordmark & glowing Volt underline surge
+        let title_t = motion::ease_out_quint(((elapsed - 0.34).max(0.0) / 0.42).clamp(0.0, 1.0));
+        let title_a = title_t * dissolve;
+        if title_a > 0.02 {
+            let slide = (1.0 - title_t) * 14.0;
+            let title_y = cy + mark_size * 0.72 + slide;
             self.text_centered(
                 Face::SemiBold,
-                24.0,
+                25.5,
                 cx,
                 title_y,
-                color::with_alpha(theme.text_primary, title_t),
+                color::with_alpha(white, title_a),
                 "RUSTX LAUNCHER",
             );
-            let sub_y = title_y + 32.0;
-            self.text_centered(
-                Face::Medium,
-                11.5,
-                cx,
-                sub_y,
-                color::with_alpha(theme.text_muted, title_t * 0.9),
-                "RUST EDITION  •  MINECRAFT 26.3",
+            let line_w = 132.0 * title_t;
+            let line_y = title_y + 30.0;
+            self.fill(
+                cx - line_w * 0.5,
+                line_y,
+                line_w,
+                2.0,
+                color::with_alpha(accent, 0.92 * title_a),
+            );
+            self.fill(
+                cx - line_w * 0.22,
+                line_y,
+                line_w * 0.44,
+                2.0,
+                color::with_alpha(white, 0.80 * title_a),
             );
 
-            // Real initialization progress indicator
+            let sub_y = line_y + 8.0;
+            self.text_centered(
+                Face::Medium,
+                10.8,
+                cx,
+                sub_y,
+                color::with_alpha(bright, title_a * 0.88),
+                "VOLT COBALT  •  MINECRAFT 26.3",
+            );
+
+            // Sleek glowing progress bar with electric traveling glint
             let bar_w = (w * 0.34).clamp(180.0, 260.0);
-            let bar_h = 6.0;
+            let bar_h = 5.0;
             let bar_x = cx - bar_w * 0.5;
-            let bar_y = sub_y + 28.0;
+            let bar_y = sub_y + 24.0;
+            let vis_prog = real_prog.min(motion::ease_out_cubic((elapsed / 1.10).clamp(0.0, 1.0)));
             self.rounded(
                 bar_x,
                 bar_y,
                 bar_w,
                 bar_h,
-                3.0,
-                color::with_alpha(theme.surface_bright, title_t),
+                2.5,
+                color::with_alpha(color::hex(0x10203A, 255), title_a),
             );
-            let fill_w = (bar_w * real_prog.max(0.05)).clamp(bar_h, bar_w);
+            let fill_w = (bar_w * vis_prog.max(0.06)).clamp(bar_h, bar_w);
+            self.rounded(
+                bar_x,
+                bar_y - 1.5,
+                fill_w,
+                bar_h + 3.0,
+                4.0,
+                color::with_alpha(accent, 0.28 * title_a),
+            );
             self.rounded(
                 bar_x,
                 bar_y,
                 fill_w,
                 bar_h,
-                3.0,
-                color::with_alpha(theme.accent, title_t),
+                2.5,
+                color::with_alpha(accent, title_a),
             );
+            let glint_x = bar_x + ((elapsed * 1.65) % 1.25 - 0.12) * bar_w;
+            let gx0 = glint_x.max(bar_x);
+            let gx1 = (glint_x + 34.0).min(bar_x + fill_w);
+            if gx1 > gx0 + 1.0 {
+                self.rounded(gx0, bar_y, gx1 - gx0, bar_h, 2.5, color::with_alpha(white, 0.65 * title_a));
+            }
 
             let msg = if status_text.trim().is_empty() {
                 if real_prog >= 0.999 {
-                    "Ready • Tap anywhere to continue".to_owned()
+                    "Ready • Tap to skip".to_owned()
                 } else {
-                    format!("Initializing workspace... {:.0}%", real_prog * 100.0)
+                    format!("Initializing RustX... {:.0}%", real_prog * 100.0)
                 }
             } else {
                 format!("{status_text} ({:.0}%)", real_prog * 100.0)
             };
-            let fitted_msg = self.fit_text(Face::Regular, 11.0, &msg, (w - 48.0).max(120.0));
+            let fitted_msg = self.fit_text(Face::Regular, 10.5, &msg, (w - 48.0).max(120.0));
             self.text_centered(
                 Face::Regular,
-                11.0,
+                10.5,
                 cx,
-                bar_y + 12.0,
-                color::with_alpha(theme.text_muted, title_t * 0.88),
+                bar_y + 11.0,
+                color::with_alpha(theme.text_muted, title_a * 0.85),
                 &fitted_msg,
             );
         }
@@ -3660,7 +3977,7 @@ pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
         0.0,
         batch.width,
         batch.height,
-        color::hex(0x08111F, 255),
+        color::hex(0x040812, 255),
     );
     wordmark(atlas, batch);
     draw_boot_log(atlas, batch, logs);
@@ -3822,7 +4139,7 @@ impl ThemePreset {
     pub fn label(self) -> &'static str {
         match self {
             Self::ObsidianViolet => "Obsidian Violet",
-            Self::CyberCyan => "Cyber Cobalt",
+            Self::CyberCyan => "Volt Cobalt",
             Self::EmeraldForest => "Emerald Forest",
             Self::CrimsonEmber => "Crimson Ember",
             Self::SolarGold => "Solar Gold",
@@ -3835,7 +4152,7 @@ impl ThemePreset {
     pub fn subtitle(self) -> &'static str {
         match self {
             Self::ObsidianViolet => "Deep obsidian dark violet",
-            Self::CyberCyan => "Signature RustX slate & cobalt cyan",
+            Self::CyberCyan => "Deep obsidian void with electric volt cyan",
             Self::EmeraldForest => "Woodland moss with emerald mint",
             Self::CrimsonEmber => "Obsidian ruby with warm coral",
             Self::SolarGold => "Dark bronze with radiant amber",
@@ -3852,7 +4169,7 @@ impl ThemePreset {
                 0x13111C, 0x1D192B, 0x9A7BFF, 0x161129, 0x1E1638, 0x0E0C16, false,
             ),
             Self::CyberCyan => (
-                0x08111F, 0x101E34, 0x38BDF8, 0x07101E, 0x0F2647, 0x050B14, false,
+                0x040812, 0x0B1324, 0x22D3EE, 0x040812, 0x091A36, 0x03060D, false,
             ),
             Self::EmeraldForest => (
                 0x0D1714, 0x152620, 0x34D399, 0x0F231C, 0x163329, 0x0A120F, false,
@@ -4006,13 +4323,13 @@ impl Default for LauncherThemeConfig {
             preset: ThemePreset::CyberCyan,
             appearance: ThemeAppearance::Dark,
             background_mode: BackgroundMode::Gradient,
-            custom_bg_hex: "#08111F".into(),
-            custom_surface_hex: "#101E34".into(),
-            custom_accent_hex: "#38BDF8".into(),
+            custom_bg_hex: "#040812".into(),
+            custom_surface_hex: "#0B1324".into(),
+            custom_accent_hex: "#22D3EE".into(),
             gradient_direction: GradientDirection::DiagonalDown,
-            gradient_start_hex: "#07101E".into(),
-            gradient_mid_hex: "#0F2647".into(),
-            gradient_end_hex: "#050B14".into(),
+            gradient_start_hex: "#040812".into(),
+            gradient_mid_hex: "#091A36".into(),
+            gradient_end_hex: "#03060D".into(),
             gradient_mid_pos: 0.50,
             use_three_stops: true,
         }
@@ -4237,7 +4554,7 @@ impl LauncherThemeConfig {
         let sidebar_rgb = if is_light {
             blend_rgb(bg_rgb, accent_rgb, 0.07)
         } else {
-            blend_rgb(bg_rgb, 0x050912, 0.38)
+            blend_rgb(bg_rgb, 0x02040A, 0.56)
         };
         let header_rgb = if is_light {
             blend_rgb(bg_rgb, 0xFFFFFF, 0.50)
@@ -4267,7 +4584,7 @@ impl LauncherThemeConfig {
         let border_rgb = if is_light {
             blend_rgb(bg_rgb, accent_rgb, 0.18)
         } else {
-            blend_rgb(surf_rgb, accent_rgb, 0.16)
+            blend_rgb(surf_rgb, accent_rgb, 0.24)
         };
         let border_strong_rgb = if is_light {
             blend_rgb(bg_rgb, 0x1D192B, 0.34)
