@@ -868,7 +868,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         updater_rs = _read_repo_file("crates/horizon-client/src/android/updater.rs")
         self.assertIn('CURRENT_VERSION: &str = "1.0.2"', updater_rs)
         ui_theme_rs = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
+        self.assertIn("GEIST_REGULAR", ui_theme_rs)
         self.assertIn("release_launcher_caches", ui_theme_rs)
         self.assertIn("VORTEX LAUNCHER", launcher_pages)
         self.assertNotIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
@@ -1188,9 +1188,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         theme_lib = _read_repo_file("crates/horizon-theme/src/lib.rs")
         self.assertIn('pub const FONT: &str = "Bricolage Grotesque";', theme_lib)
         ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("f(horizon_theme::fonts::PIXEL_MEDIUM)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_SEMIBOLD)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_BOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_REGULAR)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_MEDIUM)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_SEMIBOLD)", ui_theme)
         self.assertIn("let t = motion::ambient_time();", ui_theme)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
         self.assertIn("let radius = (h * 0.22).clamp(6.0, 10.0);", lp_rs)
@@ -1320,7 +1320,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         # 4. Verify Compiler Tab removed from Page::ALL navigation, while backend types remain
         self.assertIn("pub enum CompilerMode", cat_rs)
         self.assertIn("Page::Compiler => \"Compiler\"", cat_rs)
-        self.assertIn("pub const ALL: [Self; 8] =", cat_rs)
+        self.assertIn("pub const ALL: [Self; 6] =", cat_rs)
         self.assertIn("pub fn run_compiler_from_query(&mut self, home: &Path)", cat_rs)
         self.assertIn("pub fn run_compiler_on_local(&mut self, home: &Path, index: usize)", cat_rs)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
@@ -1350,9 +1350,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub const GOOGLE_SANS_BOLD: &[u8]", theme_lib)
 
         ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("f(horizon_theme::fonts::PIXEL_MEDIUM)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_SEMIBOLD)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_BOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_REGULAR)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_MEDIUM)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_SEMIBOLD)", ui_theme)
         self.assertIn("pub fn m3_tonal_card(", ui_theme)
 
         # 2. Verify True Compiler & Full 10-File horizon-mixins Bundle Generation + Unified .hmod (#5865) + Native .so Builder
@@ -1384,6 +1384,60 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("fun HorizonComposeLauncherApp(", compose_kt)
         self.assertIn("fun AnimatedMaterialYouAuroraBackground(", compose_kt)
 
+
+
+    def test_vortex_neon_pass5_original_ui(self):
+        """Verify Pass-5 original dark + neon-green Vortex Launcher UI contract."""
+        ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
+        self.assertIn("VortexNeon,", ui_theme)
+        self.assertIn('Self::VortexNeon => "Vortex Neon"', ui_theme)
+        self.assertIn("#090B0A", ui_theme)
+        self.assertIn("#39FF5A", ui_theme)
+        self.assertIn("pub fn banner_image(", ui_theme)
+        self.assertIn("pub fn dashed_rounded(", ui_theme)
+        self.assertIn("pub fn isometric_grass_block(", ui_theme)
+        self.assertNotIn("is_glass_surface", ui_theme)
+        self.assertNotIn("sheen_h", ui_theme)
+
+        cat = _read_repo_file("crates/horizon-client/src/android/catalog.rs")
+        self.assertIn("pub enum InstanceLoader", cat)
+        self.assertIn("pub struct LauncherInstance", cat)
+        self.assertIn("pub const ALL: [Self; 6] =", cat)
+        for label in ('"Home"', '"Versions"', '"Mods"', '"Resource Packs"', '"Skins"', '"Settings"'):
+            self.assertIn(label, cat)
+
+        lp = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
+        for needle in (
+            "let is_portrait = w < 540.0;",
+            "fn draw_new_instance_modal(",
+            "fn draw_news_modal(",
+            "Latest News",
+            "Quick Play",
+            "Add Instance",
+            "Recently Played",
+            "Featured Modpacks",
+            "draw_mini_preview(",
+            "isometric_grass_block(",
+            "OpenNewInstanceModal",
+        ):
+            self.assertIn(needle, lp)
+
+        styles = _read_repo_file("packaging/android/res/values/styles.xml")
+        self.assertIn("#090b0a", styles)
+        self.assertIn("#39ff5a", styles)
+
+        art_dir = Path(__file__).resolve().parent.parent / "crates/horizon-client/src/android/artwork"
+        for name in (
+            "hero_banner.jpg",
+            "hero_citadel.jpg",
+            "card_performance.jpg",
+            "card_adventure.jpg",
+            "card_shaders.jpg",
+            "card_hardcore.jpg",
+            "card_survival.jpg",
+        ):
+            p = art_dir / name
+            self.assertTrue(p.is_file() and p.stat().st_size > 1024, f"Missing artwork {p}")
 
 if __name__ == "__main__":
     unittest.main()

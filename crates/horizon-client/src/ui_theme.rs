@@ -152,6 +152,13 @@ pub enum Icon {
     Share,
     Skins,
     Music,
+    Home,
+    Cube,
+    Megaphone,
+    Trophy,
+    Sliders,
+    Bolt,
+    Clock,
 }
 
 struct Fonts {
@@ -160,14 +167,14 @@ struct Fonts {
 impl Fonts {
     fn load() -> Self {
         let f = |b: &'static [u8]| FontRef::try_from_slice(b).expect("bundled font");
-        // `horizon_theme::fonts::PIXEL_*` aliases the bundled Monocraft v4.2.1 Minecraft
-        // pixel typeface (SIL OFL 1.1) across Regular, SemiBold, Bold, and Mono faces.
+        // Clean modern Geist typeface (SIL OFL 1.1, bundled in `horizon-theme`)
+        // for crisp, high-legibility dark-mode gaming UI on mobile & tablet screens.
         Self {
             faces: [
-                f(horizon_theme::fonts::PIXEL_MEDIUM),
-                f(horizon_theme::fonts::PIXEL_SEMIBOLD),
-                f(horizon_theme::fonts::PIXEL_BOLD),
-                f(horizon_theme::fonts::PIXEL_MEDIUM),
+                f(horizon_theme::fonts::GEIST_REGULAR),
+                f(horizon_theme::fonts::GEIST_MEDIUM),
+                f(horizon_theme::fonts::GEIST_SEMIBOLD),
+                f(horizon_theme::fonts::GEIST_MONO),
             ],
         }
     }
@@ -181,11 +188,7 @@ impl Fonts {
     fn scale(&self, f: Face, px: f32) -> PxScale {
         let font = self.face(f);
         let upem = font.units_per_em().unwrap_or(1000.0);
-        let mut em_px = (px * 0.88).max(7.0);
-        let nearest_grid = (em_px / 9.0).round() * 9.0;
-        if nearest_grid >= 9.0 && (em_px - nearest_grid).abs() <= 1.5 {
-            em_px = nearest_grid;
-        }
+        let em_px = (px * 0.96).max(8.0);
         PxScale::from(em_px * font.height_unscaled() / upem)
     }
 }
@@ -865,6 +868,87 @@ fn icon_hit(icon: Icon, u: f32, v: f32) -> bool {
             let neck_cut = ((u - 0.50).powi(2) + (v - 0.20).powi(2)).sqrt() <= 0.12;
             (body || left_sleeve || right_sleeve) && !neck_cut
         }
+        Icon::Home => {
+            // Solid crisp house icon with recessed doorway.
+            let roof = v >= 0.16 && v <= 0.52 && (u - 0.50).abs() <= (v - 0.14) * 1.06;
+            let body = (0.24..=0.76).contains(&u) && (0.46..=0.84).contains(&v);
+            let door = (0.42..=0.58).contains(&u) && (0.61..=0.84).contains(&v);
+            (roof || body) && !door
+        }
+        Icon::Cube => {
+            // Crisp outlined isometric cube for Quick Play / Versions.
+            let r = 0.048;
+            seg_dist(u, v, 0.50, 0.16, 0.80, 0.33) <= r
+                || seg_dist(u, v, 0.80, 0.33, 0.80, 0.67) <= r
+                || seg_dist(u, v, 0.80, 0.67, 0.50, 0.84) <= r
+                || seg_dist(u, v, 0.50, 0.84, 0.20, 0.67) <= r
+                || seg_dist(u, v, 0.20, 0.67, 0.20, 0.33) <= r
+                || seg_dist(u, v, 0.20, 0.33, 0.50, 0.16) <= r
+                || seg_dist(u, v, 0.20, 0.33, 0.50, 0.50) <= r
+                || seg_dist(u, v, 0.80, 0.33, 0.50, 0.50) <= r
+                || seg_dist(u, v, 0.50, 0.50, 0.50, 0.84) <= r
+        }
+        Icon::Megaphone => {
+            // Crisp angled megaphone / announcement icon.
+            let cone = (0.22..=0.76).contains(&u) && {
+                let t = (u - 0.22) / 0.54;
+                let half = 0.10 + t * 0.18;
+                let dist = (v - 0.46).abs();
+                dist <= half && (dist >= half - 0.075 || u <= 0.30 || u >= 0.69)
+            };
+            let handle = seg_dist(u, v, 0.34, 0.57, 0.42, 0.80) <= 0.055;
+            let wave = seg_dist(u, v, 0.84, 0.38, 0.88, 0.34) <= 0.036
+                || seg_dist(u, v, 0.84, 0.54, 0.88, 0.58) <= 0.036;
+            cone || handle || wave
+        }
+        Icon::Trophy => {
+            // Crisp minimalist trophy cup for Featured Modpacks.
+            let cup = (0.28..=0.72).contains(&u) && (0.18..=0.52).contains(&v)
+                && (v <= 0.34 || (u - 0.50).abs() <= 0.22 - (v - 0.34) * 0.52);
+            let hl = seg_dist(u, v, 0.28, 0.24, 0.16, 0.30) <= 0.042
+                || seg_dist(u, v, 0.16, 0.30, 0.22, 0.42) <= 0.042
+                || seg_dist(u, v, 0.22, 0.42, 0.31, 0.42) <= 0.042;
+            let hr = seg_dist(u, v, 0.72, 0.24, 0.84, 0.30) <= 0.042
+                || seg_dist(u, v, 0.84, 0.30, 0.78, 0.42) <= 0.042
+                || seg_dist(u, v, 0.78, 0.42, 0.69, 0.42) <= 0.042;
+            let stem = (0.45..=0.55).contains(&u) && (0.50..=0.72).contains(&v);
+            let base = (0.31..=0.69).contains(&u) && (0.71..=0.81).contains(&v);
+            cup || hl || hr || stem || base
+        }
+        Icon::Sliders => {
+            // Three clean horizontal equalizer/settings tracks with knobs.
+            let b1 = seg_dist(u, v, 0.18, 0.28, 0.82, 0.28) <= 0.036;
+            let b2 = seg_dist(u, v, 0.18, 0.50, 0.82, 0.50) <= 0.036;
+            let b3 = seg_dist(u, v, 0.18, 0.72, 0.82, 0.72) <= 0.036;
+            let k1 = (u - 0.36).hypot(v - 0.28) <= 0.088;
+            let k2 = (u - 0.66).hypot(v - 0.50) <= 0.088;
+            let k3 = (u - 0.42).hypot(v - 0.72) <= 0.088;
+            b1 || b2 || b3 || k1 || k2 || k3
+        }
+        Icon::Bolt => {
+            // Sharp energetic lightning bolt for brand version badge.
+            let top = v >= 0.14 && v <= 0.54 && {
+                let t = (v - 0.14) / 0.40;
+                let left = 0.56 - t * 0.30;
+                let right = 0.66 - t * 0.10;
+                u >= left && u <= right
+            };
+            let bot = v >= 0.46 && v <= 0.86 && {
+                let t = (v - 0.46) / 0.40;
+                let left = 0.44 - t * 0.10;
+                let right = 0.74 - t * 0.30;
+                u >= left && u <= right
+            };
+            top || bot
+        }
+        Icon::Clock => {
+            // Minimalist clock face for Recently Played.
+            let d = (u - 0.50).hypot(v - 0.50);
+            let ring = (d - 0.33).abs() <= 0.048;
+            let h1 = seg_dist(u, v, 0.50, 0.50, 0.50, 0.30) <= 0.042;
+            let h2 = seg_dist(u, v, 0.50, 0.50, 0.65, 0.56) <= 0.042;
+            ring || h1 || h2
+        }
     }
 }
 
@@ -1155,6 +1239,97 @@ impl Cache {
                     let cov = (r + 0.5 - d).clamp(0.0, 1.0);
                     let idx = ((y * tw + x) * 4 + 3) as usize;
                     masked[idx] = (masked[idx] as f32 * cov).round() as u8;
+                }
+            }
+        }
+        let rect = self.upload_image_rgba(atlas, tw, th, masked)?;
+        self.images.insert(key.to_owned(), rect);
+        Some(rect)
+    }
+
+    fn banner_image(
+        &mut self,
+        atlas: &HudAtlas,
+        key: &str,
+        w: u32,
+        h: u32,
+        rgba: &[u8],
+        radius_px: f32,
+        round_bottom: bool,
+    ) -> Option<Rect> {
+        if let Some(&rect) = self.images.get(key) {
+            return Some(rect);
+        }
+        if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
+            return None;
+        }
+        let region = Self::region(atlas)?;
+        let band_h = region.h.saturating_sub(320.min(region.h.saturating_sub(64))).saturating_sub(2);
+        let max_w = region.w.saturating_sub(4).min(640);
+        let max_h = band_h.min(272);
+        if max_w < 16 || max_h < 16 {
+            return None;
+        }
+        let (tw, th, mut masked) = if w > max_w || h > max_h {
+            let scale = (max_w as f32 / w as f32).min(max_h as f32 / h as f32);
+            let nw = ((w as f32 * scale).round() as u32).clamp(1, max_w);
+            let nh = ((h as f32 * scale).round() as u32).clamp(1, max_h);
+            let mut out = vec![0u8; (nw * nh * 4) as usize];
+            for ny in 0..nh {
+                let fy = ((ny as f32 + 0.5) * h as f32 / nh as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+                let y0 = fy.floor() as u32;
+                let y1 = (y0 + 1).min(h - 1);
+                let wy = fy - y0 as f32;
+                for nx in 0..nw {
+                    let fx = ((nx as f32 + 0.5) * w as f32 / nw as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+                    let x0 = fx.floor() as u32;
+                    let x1 = (x0 + 1).min(w - 1);
+                    let wx = fx - x0 as f32;
+                    let i00 = ((y0 * w + x0) * 4) as usize;
+                    let i10 = ((y0 * w + x1) * 4) as usize;
+                    let i01 = ((y1 * w + x0) * 4) as usize;
+                    let i11 = ((y1 * w + x1) * 4) as usize;
+                    let dst = ((ny * nw + nx) * 4) as usize;
+                    for ch in 0..4 {
+                        let top = rgba[i00 + ch] as f32 * (1.0 - wx) + rgba[i10 + ch] as f32 * wx;
+                        let bot = rgba[i01 + ch] as f32 * (1.0 - wx) + rgba[i11 + ch] as f32 * wx;
+                        out[dst + ch] = (top * (1.0 - wy) + bot * wy).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+            (nw, nh, out)
+        } else {
+            (w, h, rgba.to_vec())
+        };
+        let r = (radius_px * (tw as f32 / w.max(1) as f32)).min(tw.min(th) as f32 * 0.48);
+        if r > 0.5 {
+            let (wf, hf) = (tw as f32, th as f32);
+            for y in 0..th {
+                let py = y as f32 + 0.5;
+                let dy = if py < r {
+                    r - py
+                } else if round_bottom && py > hf - r {
+                    py - (hf - r)
+                } else {
+                    0.0
+                };
+                if dy <= 0.0 {
+                    continue;
+                }
+                for x in 0..tw {
+                    let px = x as f32 + 0.5;
+                    let dx = if px < r {
+                        r - px
+                    } else if px > wf - r {
+                        px - (wf - r)
+                    } else {
+                        0.0
+                    };
+                    if dx > 0.0 {
+                        let cov = (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+                        let idx = ((y * tw + x) * 4 + 3) as usize;
+                        masked[idx] = (masked[idx] as f32 * cov).round() as u8;
+                    }
                 }
             }
         }
@@ -2366,6 +2541,184 @@ impl<'a> Ui<'a> {
         true
     }
 
+    /// Draw a cached, bilinearly scaled, rounded RGBA artwork image into `(x, y, dw, dh)` dp.
+    #[allow(clippy::too_many_arguments)]
+    pub fn banner_image(
+        &mut self,
+        key: &str,
+        w: u32,
+        h: u32,
+        rgba: &[u8],
+        x: f32,
+        y: f32,
+        dw: f32,
+        dh: f32,
+        radius_px: f32,
+        round_bottom: bool,
+    ) -> bool {
+        let atlas = self.atlas;
+        let Some(rect) = with_cache(atlas, |c| {
+            c.banner_image(atlas, key, w, h, rgba, radius_px, round_bottom)
+        }) else {
+            return false;
+        };
+        // Center-crop UVs to avoid stretching when container aspect differs slightly from artwork.
+        let src_ar = w as f32 / h.max(1) as f32;
+        let dst_ar = dw.max(1.0) / dh.max(1.0);
+        let (mut u0, mut v0, mut u1, mut v1) = (rect.u0, rect.v0, rect.u1, rect.v1);
+        let (du, dv) = (u1 - u0, v1 - v0);
+        if (src_ar / dst_ar - 1.0).abs() > (if radius_px > 0.5 { 0.30 } else { 0.04 }) {
+            if src_ar > dst_ar {
+                let keep = (dst_ar / src_ar).clamp(0.4, 1.0);
+                let pad = (1.0 - keep) * 0.5 * du;
+                u0 += pad;
+                u1 -= pad;
+            } else {
+                let keep = (src_ar / dst_ar).clamp(0.4, 1.0);
+                let pad = (1.0 - keep) * 0.5 * dv;
+                v0 += pad;
+                v1 -= pad;
+            }
+        }
+        let (x0, y0, x1, y1) = (
+            self.px_x(x),
+            self.px_y(y),
+            self.px_x(x + dw),
+            self.px_y(y + dh),
+        );
+        self.emit_clipped_uv(x0, y0, x1, y1, u0, v0, u1, v1, u32::MAX);
+        true
+    }
+
+    /// Draw a subtle dashed border around a rounded rectangle (e.g., "+ Add Instance" slot).
+    #[allow(clippy::too_many_arguments)]
+    pub fn dashed_rounded(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        dash: f32,
+        gap: f32,
+        thickness: f32,
+        col: u32,
+    ) {
+        let r = radius.clamp(0.0, w.min(h) * 0.5);
+        let step = (dash + gap).max(2.0);
+        let mut cx = x + r;
+        while cx < x + w - r {
+            let seg = dash.min(x + w - r - cx);
+            self.fill(cx, y, seg, thickness, col);
+            self.fill(cx, y + h - thickness, seg, thickness, col);
+            cx += step;
+        }
+        let mut cy = y + r;
+        while cy < y + h - r {
+            let seg = dash.min(y + h - r - cy);
+            self.fill(x, cy, thickness, seg, col);
+            self.fill(x + w - thickness, cy, thickness, seg, col);
+            cy += step;
+        }
+        // Subtle corner arc dots so corners feel rounded.
+        if r >= 4.0 {
+            for (sx, sy, ox, oy) in [
+                (-1.0f32, -1.0f32, x + r, y + r),
+                (1.0, -1.0, x + w - r, y + r),
+                (-1.0, 1.0, x + r, y + h - r),
+                (1.0, 1.0, x + w - r, y + h - r),
+            ] {
+                for a_deg in [22.0f32, 68.0f32] {
+                    let rad = a_deg.to_radians();
+                    let px = ox + sx * rad.cos() * (r - thickness * 0.5);
+                    let py = oy + sy * rad.sin() * (r - thickness * 0.5);
+                    self.rounded(px - thickness, py - thickness, thickness * 2.0, thickness * 2.0, thickness, col);
+                }
+            }
+        }
+    }
+
+    /// Draw a crisp cached isometric voxel grass block sprite into `(x, y, size, size)` dp.
+    pub fn isometric_grass_block(&mut self, x: f32, y: f32, size: f32) {
+        static BLOCK: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        let rgba = BLOCK.get_or_init(|| {
+            let n: u32 = 64;
+            let mut out = vec![0u8; (n * n * 4) as usize];
+            let hash = |a: i32, b: i32, s: i32| -> u32 {
+                let mut v = (a.wrapping_mul(374_761_393))
+                    .wrapping_add(b.wrapping_mul(668_265_263))
+                    .wrapping_add(s.wrapping_mul(1_442_695_041)) as u32;
+                v = (v ^ (v >> 13)).wrapping_mul(1_274_126_177);
+                v ^ (v >> 16)
+            };
+            let cx = 32.0f32;
+            let cy = 32.0f32;
+            let rx = 25.5f32;
+            let ry = 13.0f32;
+            let hz = 25.0f32;
+            for py in 0..n {
+                for px in 0..n {
+                    let fx = px as f32 + 0.5 - cx;
+                    let fy = py as f32 + 0.5 - cy;
+                    // Test 3 isometric faces (top centered at cy - hz/2, left, right)
+                    let top_u = (fx / rx + (fy + hz * 0.5) / ry) * 0.5;
+                    let top_v = ((fy + hz * 0.5) / ry - fx / rx) * 0.5;
+                    let mut rgb: Option<[u8; 3]> = None;
+                    if top_u.abs() <= 0.5 && top_v.abs() <= 0.5 {
+                        let tx = ((top_u + 0.5) * 16.0).floor() as i32;
+                        let ty = ((top_v + 0.5) * 16.0).floor() as i32;
+                        let h = (hash(tx, ty, 1) % 4) as usize;
+                        let pal = [[104, 198, 68], [92, 184, 58], [116, 212, 76], [82, 168, 52]];
+                        rgb = Some(pal[h]);
+                    } else if fx <= 0.0 && fx >= -rx {
+                        let lu = (fx + rx) / rx; // 0..1
+                        let y_top = -hz * 0.5 + lu * ry;
+                        let lv = (fy - y_top) / hz;
+                        if (0.0..=1.0).contains(&lv) {
+                            let tx = (lu * 16.0).floor() as i32;
+                            let ty = (lv * 16.0).floor() as i32;
+                            let lip = 3 + (hash(tx, 0, 2) % 3) as i32;
+                            let h = (hash(tx, ty, 3) % 4) as usize;
+                            let is_grass = ty < lip;
+                            let pal = if is_grass {
+                                [[72, 162, 46], [62, 146, 40], [82, 174, 52], [54, 134, 34]]
+                            } else {
+                                [[138, 96, 62], [124, 84, 54], [150, 106, 68], [110, 74, 48]]
+                            };
+                            rgb = Some(pal[h]);
+                        }
+                    } else if fx > 0.0 && fx <= rx {
+                        let ru = fx / rx; // 0..1
+                        let y_top = -hz * 0.5 + (1.0 - ru) * ry;
+                        let rv = (fy - y_top) / hz;
+                        if (0.0..=1.0).contains(&rv) {
+                            let tx = (ru * 16.0).floor() as i32;
+                            let ty = (rv * 16.0).floor() as i32;
+                            let lip = 3 + (hash(tx, 1, 4) % 3) as i32;
+                            let h = (hash(tx, ty, 5) % 4) as usize;
+                            let is_grass = ty < lip;
+                            let pal = if is_grass {
+                                [[52, 128, 34], [46, 114, 30], [60, 138, 38], [40, 104, 26]]
+                            } else {
+                                [[100, 68, 44], [88, 58, 38], [112, 76, 50], [78, 52, 34]]
+                            };
+                            rgb = Some(pal[h]);
+                        }
+                    }
+                    if let Some([r, g, b]) = rgb {
+                        let i = ((py * n + px) * 4) as usize;
+                        out[i] = r;
+                        out[i + 1] = g;
+                        out[i + 2] = b;
+                        out[i + 3] = 255;
+                    }
+                }
+            }
+            out
+        });
+        let _ = self.banner_image("vortex:icon/grass_block_64", 64, 64, rgba, x, y, size, size, 0.0, true);
+    }
+
     /// Draw a single line of text elided to fit within `max_w` dp, inside a `(size * 1.45).round()`
     /// tall line box whose top is `y`; returns the rendered advance in dp.
     pub fn text_clipped(
@@ -2428,7 +2781,7 @@ impl<'a> Ui<'a> {
     ) -> [f32; 4] {
         let theme = active_theme();
         let accent = theme.accent;
-        let radius = 6.0;
+        let radius = 10.0;
         self.rounded(
             x,
             y,
@@ -2447,7 +2800,7 @@ impl<'a> Ui<'a> {
             w,
             h,
             radius,
-            if active { 2.0 } else { 1.5 },
+            if active { 1.5 } else { 1.0 },
             if active { accent } else { theme.border },
         );
         let pad = (w * 0.035).clamp(10.0, 14.0);
@@ -3093,10 +3446,10 @@ impl<'a> Ui<'a> {
         let shift = (t * 0.55).sin() * 0.09;
 
         if theme.is_gradient {
-            let start_c = lerp_color(theme.gradient_start, theme.accent, 0.22 * wave_a);
-            let end_c = lerp_color(theme.gradient_end, theme.gradient_mid, 0.26 * wave_b);
-            let mid_c = lerp_color(theme.gradient_mid, theme.accent, 0.16 * (1.0 - wave_a));
-            let mid_pos = (theme.gradient_mid_pos + shift).clamp(0.20, 0.80);
+            let start_c = lerp_color(theme.gradient_start, theme.accent, 0.03 * wave_a);
+            let end_c = lerp_color(theme.gradient_end, theme.gradient_mid, 0.10 * wave_b);
+            let mid_c = lerp_color(theme.gradient_mid, theme.accent, 0.025 * (1.0 - wave_a));
+            let mid_pos = (theme.gradient_mid_pos + shift * 0.35).clamp(0.22, 0.78);
             let mid = theme.use_three_stops.then_some((mid_pos, mid_c));
             self.fill_gradient(
                 x,
@@ -3107,219 +3460,41 @@ impl<'a> Ui<'a> {
                 start_c,
                 end_c,
                 mid,
-                22,
+                16,
             );
         } else {
-            let top_tint = lerp_color(
-                theme.bg_solid,
-                lerp_color(theme.gradient_start, theme.accent, 0.28 * wave_a),
-                0.68,
-            );
-            let mid_tint = lerp_color(
-                theme.bg_solid,
-                theme.gradient_mid,
-                0.42 + 0.18 * wave_c,
-            );
-            let bot_tint = lerp_color(
-                theme.bg_solid,
-                lerp_color(theme.gradient_end, theme.accent, 0.22 * wave_b),
-                0.64,
-            );
-            let mid_pos = (0.48 + shift).clamp(0.25, 0.75);
-            self.fill_gradient(
-                x,
-                y,
-                w,
-                h,
-                GradientDirection::Vertical,
-                top_tint,
-                bot_tint,
-                Some((mid_pos, mid_tint)),
-                20,
-            );
+            self.fill(x, y, w, h, theme.bg_solid);
         }
 
-        // Jetpack Compose Material You Expressive animated tonal aurora ribbons & ambient glow orbs
-        let ribbon_alpha_1 = if theme.is_light { 0.14 } else { 0.16 };
-        let ribbon_alpha_2 = if theme.is_light { 0.09 } else { 0.11 };
-        let band1_h = (h * 0.34).max(56.0);
-        let band1_y = y + (h - band1_h) * (0.14 + 0.18 * wave_a);
-        self.fill_gradient(
-            x,
-            band1_y,
-            w,
-            band1_h,
-            GradientDirection::Horizontal,
-            color::with_alpha(theme.accent, ribbon_alpha_1 * (0.65 + 0.35 * wave_b)),
-            color::with_alpha(theme.gradient_mid, ribbon_alpha_2),
-            Some((0.46 + shift * 0.85, color::with_alpha(theme.accent, ribbon_alpha_1 * 0.85))),
-            10,
-        );
-
-        let band2_h = (h * 0.28).max(46.0);
-        let band2_y = y + (h - band2_h) * (0.74 - 0.16 * wave_b);
-        self.fill_gradient(
-            x,
-            band2_y,
-            w,
-            band2_h,
-            GradientDirection::Horizontal,
-            color::with_alpha(theme.gradient_start, ribbon_alpha_2),
-            color::with_alpha(theme.accent, ribbon_alpha_1 * (0.60 + 0.40 * wave_a)),
-            None,
-            8,
-        );
-
-        // Drifting Material You tonal ambient orbs (top-right primary glow + bottom-left secondary glow)
-        let orb1_w = (w * 0.38).clamp(160.0, 340.0);
-        let orb1_h = (h * 0.42).clamp(120.0, 240.0);
-        let orb1_x = x + (w - orb1_w) * (0.82 - 0.14 * wave_a);
-        let orb1_y = y + (h - orb1_h) * (0.08 + 0.12 * wave_b);
+        // Refined studio-grade dark gaming backdrop: subtle atmospheric accent glow in
+        // opposite corners with calm, unobtrusive breathing (no cluttered ridges or clouds).
+        let _ = (wave_c, shift);
+        let glow_top_w = (w * 0.42).clamp(200.0, 440.0);
+        let glow_top_h = (h * 0.44).clamp(160.0, 320.0);
         self.rounded(
-            orb1_x,
-            orb1_y,
-            orb1_w,
-            orb1_h,
-            orb1_h * 0.48,
-            color::with_alpha(theme.accent, if theme.is_light { 0.08 } else { 0.095 }),
+            x + w - glow_top_w * 0.68,
+            y - glow_top_h * 0.42,
+            glow_top_w,
+            glow_top_h,
+            glow_top_h * 0.5,
+            color::with_alpha(
+                theme.accent,
+                (if theme.is_light { 0.06 } else { 0.038 }) * (0.85 + 0.15 * wave_a),
+            ),
         );
-
-        let orb2_w = (w * 0.34).clamp(140.0, 300.0);
-        let orb2_h = (h * 0.36).clamp(100.0, 210.0);
-        let orb2_x = x + (w - orb2_w) * (0.16 + 0.14 * wave_c);
-        let orb2_y = y + (h - orb2_h) * (0.78 - 0.12 * wave_a);
+        let glow_bot_w = (w * 0.36).clamp(180.0, 380.0);
+        let glow_bot_h = (h * 0.38).clamp(140.0, 280.0);
         self.rounded(
-            orb2_x,
-            orb2_y,
-            orb2_w,
-            orb2_h,
-            orb2_h * 0.48,
-            color::with_alpha(theme.surface_selected, if theme.is_light { 0.22 } else { 0.28 }),
+            x - glow_bot_w * 0.35,
+            y + h - glow_bot_h * 0.62,
+            glow_bot_w,
+            glow_bot_h,
+            glow_bot_h * 0.5,
+            color::with_alpha(
+                theme.accent,
+                (if theme.is_light { 0.05 } else { 0.045 }) * (0.85 + 0.15 * wave_b),
+            ),
         );
-
-        // ZalithLauncher-style scenic layered voxel horizon backdrop (soft glow, drifting
-        // translucent clouds, 3 terraced mountain ridge silhouettes, and gentle fireflies).
-        let sun_sz = h.min(w) * 0.26;
-        let sun_cx = x + w * 0.76;
-        let sun_cy = y + h * 0.34 + (t * 0.25).sin() * 4.0;
-        let sun_col = if theme.is_light {
-            color::hex(0xFFFFFF, 255)
-        } else {
-            lerp_color(theme.accent, color::hex(0xFFFFFF, 255), 0.38)
-        };
-        for (mul, alpha) in [(2.1, 0.06), (1.45, 0.11), (0.95, 0.18)] {
-            let d = sun_sz * mul;
-            self.rounded(
-                sun_cx - d * 0.5,
-                sun_cy - d * 0.5,
-                d,
-                d,
-                d * 0.5,
-                color::with_alpha(sun_col, if theme.is_light { alpha * 1.4 } else { alpha }),
-            );
-        }
-
-        // Soft drifting horizontal cloud pillows
-        let cloud_col = if theme.is_light {
-            color::hex(0xFFFFFF, 92)
-        } else {
-            color::with_alpha(lerp_color(theme.accent, color::hex(0xFFFFFF, 255), 0.55), 0.09)
-        };
-        for (i, (fx, fy, fw, fh, spd)) in [
-            (0.14f32, 0.22f32, 0.22f32, 0.048f32, 0.008f32),
-            (0.54, 0.16, 0.26, 0.052, 0.006),
-            (0.82, 0.29, 0.18, 0.042, 0.010),
-            (0.32, 0.38, 0.20, 0.038, 0.007),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let drift = (t * spd + i as f32 * 0.31) % 1.0;
-            let cw = w * fw;
-            let ch = (h * fh).clamp(12.0, 28.0);
-            let cx = x + ((fx + drift) % 1.25 - 0.12) * w - cw * 0.5;
-            let cy = y + h * fy;
-            self.rounded(cx, cy, cw, ch, ch * 0.48, cloud_col);
-            self.rounded(
-                cx + cw * 0.18,
-                cy - ch * 0.42,
-                cw * 0.52,
-                ch * 0.88,
-                ch * 0.44,
-                cloud_col,
-            );
-        }
-
-        // Three layered misty mountain ridge silhouettes (stepped Minecraft-like terraces)
-        let far_col = if theme.is_light {
-            lerp_color(theme.bg_solid, theme.accent, 0.24)
-        } else {
-            lerp_color(theme.bg_solid, theme.accent, 0.18)
-        };
-        let mid_col = if theme.is_light {
-            lerp_color(theme.bg_solid, theme.accent, 0.38)
-        } else {
-            lerp_color(theme.bg_solid, theme.gradient_mid, 0.62)
-        };
-        let near_col = if theme.is_light {
-            lerp_color(theme.bg_solid, theme.accent, 0.52)
-        } else {
-            lerp_color(theme.bg_solid, color::hex(0x091012, 255), 0.52)
-        };
-        let cols: usize = 20;
-        let col_w = w / cols as f32 + 1.5;
-        let far_h: [f32; 20] = [
-            0.34, 0.38, 0.44, 0.47, 0.42, 0.36, 0.33, 0.39, 0.46, 0.51,
-            0.48, 0.41, 0.37, 0.42, 0.49, 0.54, 0.50, 0.43, 0.38, 0.35,
-        ];
-        let mid_h: [f32; 20] = [
-            0.25, 0.29, 0.27, 0.31, 0.35, 0.32, 0.26, 0.23, 0.28, 0.34,
-            0.37, 0.31, 0.26, 0.29, 0.33, 0.30, 0.36, 0.39, 0.33, 0.28,
-        ];
-        let near_h: [f32; 20] = [
-            0.16, 0.19, 0.21, 0.17, 0.15, 0.18, 0.22, 0.20, 0.15, 0.14,
-            0.17, 0.21, 0.24, 0.19, 0.16, 0.18, 0.20, 0.17, 0.15, 0.18,
-        ];
-        for (heights, col, alpha) in [
-            (&far_h, far_col, if theme.is_light { 0.42 } else { 0.56 }),
-            (&mid_h, mid_col, if theme.is_light { 0.54 } else { 0.72 }),
-            (&near_h, near_col, if theme.is_light { 0.62 } else { 0.86 }),
-        ] {
-            let c = color::with_alpha(col, alpha);
-            for (i, &hf) in heights.iter().enumerate() {
-                let rh = h * hf;
-                let rx = x + i as f32 * (w / cols as f32);
-                self.rounded(rx - 0.5, y + h - rh, col_w, rh + 6.0, 5.0, c);
-            }
-        }
-
-        // Soft glowing mist along the horizon + subtle drifting Zalith fireflies
-        self.fill_gradient(
-            x,
-            y + h * 0.56,
-            w,
-            h * 0.26,
-            GradientDirection::Vertical,
-            color::with_alpha(theme.accent, 0.0),
-            color::with_alpha(sun_col, if theme.is_light { 0.16 } else { 0.09 }),
-            None,
-            8,
-        );
-        if !theme.is_light {
-            for i in 0..14usize {
-                let fi = i as f32;
-                let phase = (t * (0.045 + (i % 4) as f32 * 0.012) + fi * 0.173) % 1.0;
-                let fx = x + ((fi * 0.217 + (t * 0.35 + fi).sin() * 0.025).rem_euclid(1.0)) * w;
-                let fy = y + h * (0.94 - phase * 0.72);
-                let pulse = ((t * 2.1 + fi * 1.7).sin() * 0.5 + 0.5)
-                    * (1.0 - (phase - 0.5).abs() * 2.0).clamp(0.0, 1.0);
-                if pulse > 0.05 {
-                    let sz = 2.0 + (i % 3) as f32 * 1.1;
-                    self.rounded(fx - sz, fy - sz, sz * 2.5, sz * 2.5, sz * 1.25, color::with_alpha(sun_col, 0.18 * pulse));
-                    self.rounded(fx, fy, sz, sz, sz * 0.5, color::with_alpha(color::hex(0xFFFFFF, 255), 0.72 * pulse));
-                }
-            }
-        }
     }
 
     fn draw_volt_segment(&mut self, a: [f32; 2], b: [f32; 2], thickness: f32, col: u32) {
@@ -3824,7 +3999,7 @@ impl<'a> Ui<'a> {
             w,
             h,
             radius,
-            color::with_alpha(theme.border, if elevated { 0.48 } else { 0.34 }),
+            color::with_alpha(theme.border, if elevated { 0.85 } else { 0.65 }),
         );
     }
 
@@ -3935,12 +4110,12 @@ impl<'a> Ui<'a> {
         let accent = theme.accent;
         let bright = lerp_color(accent, color::hex(0xFFFFFF, 255), 0.45);
         let white = color::hex(0xFFFFFF, 255);
-        let void_top = color::hex(0x121212, 255);
-        let void_mid = lerp_color(color::hex(0x181818, 255), accent, 0.16);
-        let void_bot = color::hex(0x0E1212, 255);
+        let void_top = color::hex(0x070908, 255);
+        let void_mid = lerp_color(color::hex(0x0B100C, 255), accent, 0.12);
+        let void_bot = color::hex(0x060807, 255);
         let (w, h) = (self.w, self.h);
 
-        // Deep Zalith charcoal-teal void with smooth vertical gradient glow
+        // Deep Vortex obsidian void with smooth vertical gradient glow
         self.fill_gradient(
             0.0,
             0.0,
@@ -4079,7 +4254,7 @@ impl<'a> Ui<'a> {
                 cx,
                 sub_y,
                 color::with_alpha(bright, title_a * 0.88),
-                "ZALITH EDITION  •  MINECRAFT 26.3",
+                "MINECRAFT JAVA EDITION  •  26.3",
             );
 
             // Sleek glowing progress bar with electric traveling glint
@@ -4297,54 +4472,58 @@ fn wrapping_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Vec
 #[serde(rename_all = "kebab-case")]
 pub enum ThemePreset {
     #[default]
-    Zalith,
-    ObsidianViolet,
-    CyberCyan,
+    VortexNeon,
     EmeraldForest,
+    CyberCyan,
+    ObsidianViolet,
     CrimsonEmber,
     SolarGold,
     SakuraRose,
+    Zalith,
     DaylightFrost,
     Custom,
 }
 
 impl ThemePreset {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
+        Self::VortexNeon,
+        Self::EmeraldForest,
+        Self::CyberCyan,
+        Self::ObsidianViolet,
+        Self::CrimsonEmber,
+        Self::SolarGold,
+        Self::SakuraRose,
         Self::Zalith,
         Self::DaylightFrost,
-        Self::CyberCyan,
-        Self::EmeraldForest,
-        Self::CrimsonEmber,
-        Self::SakuraRose,
-        Self::SolarGold,
-        Self::ObsidianViolet,
         Self::Custom,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Zalith => "Zalith Classic",
-            Self::DaylightFrost => "Zalith Daylight",
-            Self::CyberCyan => "Zalith Glacier",
-            Self::EmeraldForest => "Zalith Verdant",
-            Self::CrimsonEmber => "Zalith Embermire",
-            Self::SakuraRose => "Zalith Velvet Rose",
-            Self::SolarGold => "Zalith Golden",
-            Self::ObsidianViolet => "Zalith Amethyst",
+            Self::VortexNeon => "Vortex Neon",
+            Self::EmeraldForest => "Emerald Core",
+            Self::CyberCyan => "Glacier Frost",
+            Self::ObsidianViolet => "Amethyst Pulse",
+            Self::CrimsonEmber => "Crimson Ember",
+            Self::SolarGold => "Solar Flare",
+            Self::SakuraRose => "Velvet Dusk",
+            Self::Zalith => "Ocean Teal",
+            Self::DaylightFrost => "Daylight",
             Self::Custom => "Custom Theme",
         }
     }
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::Zalith => "ZalithLauncher ocean teal & frosted glass",
-            Self::DaylightFrost => "ZalithLauncher bright misty teal & white",
-            Self::CyberCyan => "Zalith 2 crisp ice blue & frosted slate",
-            Self::EmeraldForest => "Zalith 2 lush Minecraft forest green",
-            Self::CrimsonEmber => "Zalith 2 warm terracotta sunset & ember",
-            Self::SakuraRose => "Zalith 2 dusty rose twilight glass",
-            Self::SolarGold => "Zalith 2 warm olive-gold & dawn haze",
-            Self::ObsidianViolet => "Zalith 2 misty violet & obsidian slate",
+            Self::VortexNeon => "Obsidian charcoal & electric neon green",
+            Self::EmeraldForest => "Deep matte slate & lush emerald",
+            Self::CyberCyan => "Dark carbon & crisp glacier blue",
+            Self::ObsidianViolet => "Midnight graphite & ultraviolet glow",
+            Self::CrimsonEmber => "Smoked obsidian & fiery ember accent",
+            Self::SolarGold => "Charcoal shadow & warm amber gold",
+            Self::SakuraRose => "Dark espresso slate & soft rose",
+            Self::Zalith => "Deep ocean slate & vivid teal",
+            Self::DaylightFrost => "Clean bright mist & crisp slate",
             Self::Custom => "Personalized colors & gradients",
         }
     }
@@ -4352,38 +4531,33 @@ impl ThemePreset {
     /// Returns `(bg_rgb, surface_rgb, accent_rgb, grad_start_rgb, grad_mid_rgb, grad_end_rgb, is_light)`
     pub fn palette_rgb(self) -> (u32, u32, u32, u32, u32, u32, bool) {
         match self {
-            // ZalithLauncher 1 (values-night/colors_night.xml & values/colors.xml):
-            // iconic #2D8B9C / #1F7281 ocean teal paired with translucent frosted glass.
-            Self::Zalith | Self::Custom => (
-                0x132024, 0x262C2E, 0x31E2D4, 0x102228, 0x1C4B56, 0x162024, false,
+            // Signature Vortex Launcher palette: matte obsidian black, charcoal cards, neon green.
+            Self::VortexNeon | Self::Custom => (
+                0x090B0A, 0x141816, 0x39FF5A, 0x0A0D0B, 0x0D130F, 0x080A09, false,
             ),
-            // ZalithLauncher 1 Daylight (values/colors.xml: #BDD9DD sky, #2D8B9C bar, #3299AB accent)
-            Self::DaylightFrost => (
-                0xBDD9DD, 0xFFFFFF, 0x2D8B9C, 0x89C4CE, 0xBDD9DD, 0xE2F0F2, true,
-            ),
-            // ZalithLauncher 2 Color.kt: Glacier (#101416, #1C2023, #73D2FB)
-            Self::CyberCyan => (
-                0x101416, 0x1C2023, 0x73D2FB, 0x0C1820, 0x18394A, 0x0E1316, false,
-            ),
-            // ZalithLauncher 2 Color.kt: Verdant Dawn (#101410, #1C211B, #8ED88E)
             Self::EmeraldForest => (
-                0x101410, 0x1C211B, 0x8ED88E, 0x0E1C11, 0x1E4224, 0x0E130E, false,
+                0x0A0E0C, 0x141B17, 0x22C55E, 0x090F0B, 0x0F1C14, 0x080B09, false,
             ),
-            // ZalithLauncher 2 Color.kt: Embermire (#1C110E, #291D19, #FFB59F)
-            Self::CrimsonEmber => (
-                0x1C110E, 0x291D19, 0xFFB59F, 0x24120D, 0x522518, 0x160E0B, false,
+            Self::CyberCyan => (
+                0x090D10, 0x131A20, 0x38BDF8, 0x090E13, 0x0D1A24, 0x080B0E, false,
             ),
-            // ZalithLauncher 2 Color.kt: Velvet Rose (#171214, #241E20, #F9B2D2)
-            Self::SakuraRose => (
-                0x171214, 0x241E20, 0xF9B2D2, 0x20131A, 0x452637, 0x130E11, false,
-            ),
-            // ZalithLauncher 2 Color.kt: Verdant Field (#15140C, #212017, #D2C972)
-            Self::SolarGold => (
-                0x15140C, 0x212017, 0xD2C972, 0x1E1B0E, 0x3D3716, 0x12110A, false,
-            ),
-            // Material You / Zalith-inspired Amethyst twilight
             Self::ObsidianViolet => (
-                0x14121B, 0x211D2C, 0xD0BCFF, 0x161124, 0x31234E, 0x100E16, false,
+                0x0B0A10, 0x15131F, 0xA855F7, 0x0C0A14, 0x151024, 0x09080E, false,
+            ),
+            Self::CrimsonEmber => (
+                0x0F0A0A, 0x1A1313, 0xFB7185, 0x120A0A, 0x1F1010, 0x0B0808, false,
+            ),
+            Self::SolarGold => (
+                0x0D0C09, 0x181610, 0xFACC15, 0x100E09, 0x1C180E, 0x0A0907, false,
+            ),
+            Self::SakuraRose => (
+                0x0E0A0C, 0x191316, 0xF472B6, 0x110B0E, 0x1E1218, 0x0A080A, false,
+            ),
+            Self::Zalith => (
+                0x0A1012, 0x141E22, 0x2DD4BF, 0x0A1215, 0x0F2026, 0x080D0F, false,
+            ),
+            Self::DaylightFrost => (
+                0xF1F5F3, 0xFFFFFF, 0x16A34A, 0xEAF2ED, 0xF3F7F5, 0xE5EEE9, true,
             ),
         }
     }
@@ -4519,17 +4693,17 @@ pub struct LauncherThemeConfig {
 impl Default for LauncherThemeConfig {
     fn default() -> Self {
         Self {
-            preset: ThemePreset::Zalith,
+            preset: ThemePreset::VortexNeon,
             appearance: ThemeAppearance::Dark,
             background_mode: BackgroundMode::Gradient,
-            custom_bg_hex: "#132024".into(),
-            custom_surface_hex: "#262C2E".into(),
-            custom_accent_hex: "#31E2D4".into(),
-            gradient_direction: GradientDirection::Vertical,
-            gradient_start_hex: "#102228".into(),
-            gradient_mid_hex: "#1C4B56".into(),
-            gradient_end_hex: "#162024".into(),
-            gradient_mid_pos: 0.50,
+            custom_bg_hex: "#090B0A".into(),
+            custom_surface_hex: "#141816".into(),
+            custom_accent_hex: "#39FF5A".into(),
+            gradient_direction: GradientDirection::DiagonalDown,
+            gradient_start_hex: "#0A0D0B".into(),
+            gradient_mid_hex: "#0D130F".into(),
+            gradient_end_hex: "#080A09".into(),
+            gradient_mid_pos: 0.48,
             use_three_stops: true,
         }
     }
@@ -4694,7 +4868,7 @@ impl LauncherThemeConfig {
         let mut bg_rgb = if self.preset == ThemePreset::Custom {
             parse_hex_color(&self.custom_bg_hex).unwrap_or(def_bg)
         } else if is_light && self.preset == ThemePreset::Zalith {
-            0xBDD9DD
+            0xEAF3F2
         } else if is_light && self.preset != ThemePreset::DaylightFrost {
             blend_rgb(0xF4F2FA, def_acc, 0.06)
         } else {
@@ -4752,71 +4926,59 @@ impl LauncherThemeConfig {
             (gs_rgb, gm_rgb, ge_rgb)
         };
 
-        let is_zalith = self.preset == ThemePreset::Zalith || self.preset == ThemePreset::DaylightFrost;
-        let sidebar_rgb = if is_zalith {
-            if is_light { 0xEBF4F3 } else { 0x1E2527 }
-        } else if is_light {
-            blend_rgb(bg_rgb, 0xFFFFFF, 0.60)
+        let is_vortex = self.preset == ThemePreset::VortexNeon;
+        let sidebar_rgb = if is_light {
+            0xFFFFFF
+        } else if is_vortex {
+            0x060807
         } else {
-            blend_rgb(surf_rgb, 0x080A0C, 0.30)
+            blend_rgb(bg_rgb, 0x050606, 0.42)
         };
-        let header_rgb = match (self.preset, is_light) {
-            (ThemePreset::Zalith, false) | (ThemePreset::DaylightFrost, false) => 0x1F6E7C,
-            (ThemePreset::Zalith, true) | (ThemePreset::DaylightFrost, true) => 0x2D8B9C,
-            (ThemePreset::CyberCyan, false) => 0x133847,
-            (ThemePreset::EmeraldForest, false) => 0x1B3E21,
-            (ThemePreset::CrimsonEmber, false) => 0x522215,
-            (ThemePreset::SakuraRose, false) => 0x452233,
-            (ThemePreset::SolarGold, false) => 0x3A3414,
-            (ThemePreset::ObsidianViolet, false) => 0x2F214C,
-            (_, true) => blend_rgb(accent_rgb, 0x1E293B, 0.18),
-            (_, false) => blend_rgb(surf_rgb, accent_rgb, 0.16),
-        };
-        // Jetpack Compose Material 3 tonal surface container steps:
-        // surface_dim = surfaceContainerLow (elevated above background, never pitch black!)
-        // surface = surfaceContainer
-        // surface_bright = surfaceContainerHigh
-        // surface_selected = secondaryContainer
-        let surf_dim_rgb = if is_zalith {
-            if is_light { 0xEBF4F3 } else { 0x232323 }
-        } else if is_light {
-            blend_rgb(bg_rgb, 0xFFFFFF, 0.52)
+        let header_rgb = if is_light {
+            0xF8FAF9
+        } else if is_vortex {
+            0x090C0A
         } else {
-            blend_rgb(bg_rgb, surf_rgb, 0.62)
+            bg_rgb
         };
-        let surf_bright_rgb = if is_zalith {
-            if is_light { 0xDDE0E1 } else { 0x3C3C3C }
-        } else if is_light {
-            blend_rgb(surf_rgb, accent_rgb, 0.11)
+        let surf_dim_rgb = if is_light {
+            0xF4F7F5
+        } else if is_vortex {
+            0x0F1311
         } else {
-            blend_rgb(surf_rgb, accent_rgb, 0.14)
+            blend_rgb(bg_rgb, surf_rgb, 0.56)
         };
-        let surf_sel_rgb = if is_zalith {
-            if is_light { 0xDEEEF1 } else { 0x1F7281 }
-        } else if is_light {
-            blend_rgb(surf_rgb, accent_rgb, 0.22)
+        let surf_bright_rgb = if is_light {
+            0xE8EFEA
+        } else if is_vortex {
+            0x1A211D
         } else {
-            blend_rgb(surf_rgb, accent_rgb, 0.28)
+            blend_rgb(surf_rgb, 0xFFFFFF, 0.08)
         };
-        let border_rgb = if is_zalith {
-            if is_light { 0xBFC7CA } else { 0x4C4C4C }
-        } else if is_light {
-            blend_rgb(bg_rgb, accent_rgb, 0.18)
+        let surf_sel_rgb = if is_light {
+            blend_rgb(0xFFFFFF, accent_rgb, 0.16)
         } else {
-            blend_rgb(surf_rgb, accent_rgb, 0.24)
+            blend_rgb(surf_rgb, accent_rgb, 0.18)
+        };
+        let border_rgb = if is_light {
+            0xD5E0D9
+        } else if is_vortex {
+            0x222A25
+        } else {
+            blend_rgb(surf_rgb, 0xFFFFFF, 0.11)
         };
         let border_strong_rgb = if is_light {
-            blend_rgb(bg_rgb, 0x1D192B, 0.34)
+            0xB2C2B8
         } else {
-            blend_rgb(surf_rgb, 0xFFFFFF, 0.28)
+            blend_rgb(surf_rgb, 0xFFFFFF, 0.22)
         };
-        let on_accent_rgb = if rgb_luminance(accent_rgb) > 0.48 {
-            0x06101D
+        let on_accent_rgb = if rgb_luminance(accent_rgb) > 0.42 {
+            0x051107
         } else {
             0xFFFFFF
         };
-        let text_primary_rgb = if is_light { 0x1A1626 } else { 0xF4F7FB };
-        let text_muted_rgb = if is_light { 0x4A4460 } else { 0xB4C2D4 };
+        let text_primary_rgb = if is_light { 0x0F1712 } else { 0xF3F6F4 };
+        let text_muted_rgb = if is_light { 0x4E5E54 } else { 0x8D9B93 };
 
         // Solid fallback even if gradient mode is active
         let solid_fallback_rgb = if self.background_mode == BackgroundMode::Gradient {
@@ -4838,12 +5000,12 @@ impl LauncherThemeConfig {
             gradient_start: color::hex(gs_adj, 255),
             gradient_mid: color::hex(gm_adj, 255),
             gradient_end: color::hex(ge_adj, 255),
-            sidebar_bg: color::hex(sidebar_rgb, if is_light { 228 } else { 206 }),
-            header_bg: color::hex(header_rgb, 244),
-            surface: color::hex(surf_rgb, if is_light { 224 } else { 204 }),
-            surface_dim: color::hex(surf_dim_rgb, if is_light { 218 } else { 196 }),
-            surface_bright: color::hex(surf_bright_rgb, if is_light { 236 } else { 224 }),
-            surface_selected: color::hex(surf_sel_rgb, if is_light { 232 } else { 222 }),
+            sidebar_bg: color::hex(sidebar_rgb, if is_light { 250 } else { 248 }),
+            header_bg: color::hex(header_rgb, if is_light { 250 } else { 246 }),
+            surface: color::hex(surf_rgb, if is_light { 252 } else { 246 }),
+            surface_dim: color::hex(surf_dim_rgb, if is_light { 248 } else { 242 }),
+            surface_bright: color::hex(surf_bright_rgb, if is_light { 252 } else { 248 }),
+            surface_selected: color::hex(surf_sel_rgb, if is_light { 244 } else { 240 }),
             border: color::hex(border_rgb, 255),
             border_strong: color::hex(border_strong_rgb, 255),
             accent: color::hex(accent_rgb, 255),
@@ -5216,7 +5378,7 @@ mod tests {
         cfg.custom_bg_hex = "invalid".into();
         cfg.gradient_mid_pos = 99.0;
         cfg.sanitize();
-        assert_eq!(cfg.custom_bg_hex, "#132024");
+        assert_eq!(cfg.custom_bg_hex, "#090B0A");
         assert_eq!(cfg.gradient_mid_pos, 0.85);
 
         cfg.apply_preset(ThemePreset::DaylightFrost);

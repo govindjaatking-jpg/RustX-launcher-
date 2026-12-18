@@ -371,7 +371,7 @@ fun HorizonArchiveMigrationNoticeCard(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = "VORTEX LAUNCHER • ZALITH EDITION",
+                    text = "VORTEX LAUNCHER • MINECRAFT JAVA 26.3",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,

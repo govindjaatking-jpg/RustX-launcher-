@@ -2,12 +2,11 @@
     <style name="HorizonGameTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">#132024</item>
-        <item name="android:colorPrimary">#1f6e7c</item>
-        <item name="android:colorPrimaryDark">#132024</item>
-        <item name="android:colorAccent">#31e2d4</item>
-        <item name="android:statusBarColor">#1f6e7c</item>
-        <item name="android:navigationBarColor">#132024</item>
+        <item name="android:windowBackground">#090b0a</item>
+        <item name="android:colorPrimary">#131715</item>
+        <item name="android:colorPrimaryDark">#090b0a</item>
+        <item name="android:colorAccent">#39ff5a</item>
+        <item name="android:statusBarColor">#090b0a</item>
+        <item name="android:navigationBarColor">#090b0a</item>
     </style>
 </resources>

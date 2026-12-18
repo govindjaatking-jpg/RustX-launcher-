@@ -52,6 +52,69 @@ impl RendererMode {
     }
 }
 
+/// Target mod loader profile for a Vortex Launcher instance.
+///
+/// All instances run on the native Minecraft Java 26.3 engine; `FabricPort` and `ForgePort`
+/// indicate profiles prepared for mods/modpacks ported via `horizon-port-pack` (`.jar` -> `.hmod`).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InstanceLoader {
+    #[default]
+    VortexNative,
+    FabricPort,
+    ForgePort,
+    Vanilla,
+}
+
+impl InstanceLoader {
+    pub const ALL: [Self; 4] = [
+        Self::VortexNative,
+        Self::FabricPort,
+        Self::ForgePort,
+        Self::Vanilla,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::VortexNative => "Vortex Native",
+            Self::FabricPort => "Fabric (Port)",
+            Self::ForgePort => "Forge (Port)",
+            Self::Vanilla => "Vanilla",
+        }
+    }
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::VortexNative => "Native",
+            Self::FabricPort => "Fabric",
+            Self::ForgePort => "Forge",
+            Self::Vanilla => "Vanilla",
+        }
+    }
+}
+
+/// Real isolated launcher instance mapped directly to `Config::profile` (`profile-N` folder).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LauncherInstance {
+    pub id: u32,
+    pub name: String,
+    #[serde(default = "default_mc_version")]
+    pub version: String,
+    #[serde(default)]
+    pub loader: InstanceLoader,
+    #[serde(default)]
+    pub last_played: u64,
+}
+
+fn default_mc_version() -> String {
+    horizon_core::VANILLA_VERSION.to_owned()
+}
+
+pub fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -106,6 +169,10 @@ pub struct Config {
     #[serde(default)]
     pub zalith_theme_v2: bool,
     #[serde(default)]
+    pub vortex_neon_v1: bool,
+    #[serde(default)]
+    pub instances: Vec<LauncherInstance>,
+    #[serde(default)]
     pub theme: horizon_client::ui_theme::LauncherThemeConfig,
 }
 
@@ -148,6 +215,14 @@ impl Default for Config {
             max_fps_unlocked_v2: true,
             max_fps_unlocked_v3: true,
             zalith_theme_v2: true,
+            vortex_neon_v1: true,
+            instances: vec![LauncherInstance {
+                id: 0,
+                name: "Default".into(),
+                version: default_mc_version(),
+                loader: InstanceLoader::VortexNative,
+                last_played: 0,
+            }],
             theme: horizon_client::ui_theme::LauncherThemeConfig::default(),
         }
     }
@@ -230,20 +305,22 @@ impl Config {
             config.apply_experimental_to_game(home);
             let _ = config.save(home);
         }
-        // One-time migration to the ZalithLauncher default theme (leaves all user settings
-        // and any future manual theme choice untouched).
-        if !config.zalith_theme_v2 {
+        // One-time migration to the Vortex Neon default theme (leaves all user settings
+        // and any future manual custom theme choice untouched).
+        if !config.vortex_neon_v1 {
+            config.vortex_neon_v1 = true;
             config.zalith_theme_v2 = true;
             if config.theme.preset != horizon_client::ui_theme::ThemePreset::Custom {
                 config
                     .theme
-                    .apply_preset(horizon_client::ui_theme::ThemePreset::Zalith);
+                    .apply_preset(horizon_client::ui_theme::ThemePreset::VortexNeon);
                 config.theme.background_mode = horizon_client::ui_theme::BackgroundMode::Gradient;
                 config.theme.gradient_direction =
-                    horizon_client::ui_theme::GradientDirection::Vertical;
+                    horizon_client::ui_theme::GradientDirection::DiagonalDown;
             }
             let _ = config.save(home);
         }
+        config.ensure_instances(home);
         config.name = truncate_player_name(&config.name);
         config.mod_source = crate::shader_catalog::Origin::Horizon;
         config.theme.sanitize();
@@ -278,6 +355,137 @@ impl Config {
     pub fn game_home(&self, home: &Path) -> PathBuf {
         // Legacy modpack selections are ignored; their files remain untouched.
         self.profile_home(home)
+    }
+    pub fn instance_home(home: &Path, id: u32) -> PathBuf {
+        if id == 0 {
+            home.into()
+        } else {
+            home.join("profiles").join(format!("profile-{id}"))
+        }
+    }
+    pub fn ensure_instances(&mut self, home: &Path) {
+        if !self.instances.iter().any(|i| i.id == 0) {
+            self.instances.insert(
+                0,
+                LauncherInstance {
+                    id: 0,
+                    name: "Default".into(),
+                    version: default_mc_version(),
+                    loader: InstanceLoader::VortexNative,
+                    last_played: 0,
+                },
+            );
+        }
+        let mut disk_ids = vec![self.profile];
+        if let Ok(rd) = std::fs::read_dir(home.join("profiles")) {
+            for e in rd.flatten() {
+                if e.path().is_dir()
+                    && let Some(raw) = e.file_name().to_str().and_then(|s| s.strip_prefix("profile-"))
+                    && let Ok(id) = raw.parse::<u32>()
+                {
+                    disk_ids.push(id);
+                }
+            }
+        }
+        for id in disk_ids {
+            if !self.instances.iter().any(|i| i.id == id) {
+                self.instances.push(LauncherInstance {
+                    id,
+                    name: format!("Instance {}", id + 1),
+                    version: default_mc_version(),
+                    loader: InstanceLoader::VortexNative,
+                    last_played: 0,
+                });
+            }
+        }
+        for inst in &mut self.instances {
+            if inst.name.trim().is_empty() {
+                inst.name = if inst.id == 0 {
+                    "Default".into()
+                } else {
+                    format!("Instance {}", inst.id + 1)
+                };
+            }
+            if inst.version.trim().is_empty() {
+                inst.version = default_mc_version();
+            }
+        }
+        self.instances.sort_by_key(|i| i.id);
+        self.instances.dedup_by_key(|i| i.id);
+    }
+    pub fn active_instance(&self) -> LauncherInstance {
+        self.instances
+            .iter()
+            .find(|i| i.id == self.profile)
+            .cloned()
+            .unwrap_or_else(|| LauncherInstance {
+                id: self.profile,
+                name: if self.profile == 0 {
+                    "Default".into()
+                } else {
+                    format!("Instance {}", self.profile + 1)
+                },
+                version: default_mc_version(),
+                loader: InstanceLoader::VortexNative,
+                last_played: 0,
+            })
+    }
+    pub fn create_instance(&mut self, home: &Path, raw_name: &str, loader: InstanceLoader) -> Result<u32, String> {
+        self.ensure_instances(home);
+        let next_id = self.instances.iter().map(|i| i.id).max().unwrap_or(0).saturating_add(1);
+        let dir = Self::instance_home(home, next_id);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create instance folder: {e}"))?;
+        let trimmed: String = raw_name.trim().chars().take(28).collect();
+        let name = if trimmed.is_empty() {
+            format!("{} {}", loader.short(), next_id + 1)
+        } else {
+            trimmed
+        };
+        self.instances.push(LauncherInstance {
+            id: next_id,
+            name,
+            version: default_mc_version(),
+            loader,
+            last_played: now_unix_secs(),
+        });
+        self.profile = next_id;
+        self.save(home)?;
+        Ok(next_id)
+    }
+    pub fn delete_instance(&mut self, home: &Path, id: u32) -> Result<(), String> {
+        if id == 0 {
+            return Err("The default instance cannot be deleted.".into());
+        }
+        let dir = Self::instance_home(home, id);
+        if dir.is_dir() {
+            std::fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete instance: {e}"))?;
+        }
+        self.instances.retain(|i| i.id != id);
+        if self.profile == id {
+            self.profile = 0;
+        }
+        self.ensure_instances(home);
+        self.save(home)
+    }
+    pub fn touch_active_instance_played(&mut self, home: &Path) {
+        let now = now_unix_secs();
+        if let Some(inst) = self.instances.iter_mut().find(|i| i.id == self.profile) {
+            inst.last_played = now;
+        }
+        let _ = self.save(home);
+    }
+    pub fn recent_instances(&self) -> Vec<LauncherInstance> {
+        let mut list = self.instances.clone();
+        if list.is_empty() {
+            list.push(self.active_instance());
+        }
+        list.sort_by(|a, b| {
+            b.last_played
+                .cmp(&a.last_played)
+                .then_with(|| (b.id == self.profile).cmp(&(a.id == self.profile)))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        list
     }
     pub fn touch_name_changed(&mut self) {
         let secs = std::time::SystemTime::now()
@@ -424,27 +632,31 @@ pub enum Page {
     Music,
 }
 impl Page {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 6] = [
         Self::Play,
+        Self::Installed,
         Self::Mods,
         Self::Packs,
-        Self::Shaders,
-        Self::Installed,
-        Self::Music,
         Self::Skins,
         Self::Settings,
     ];
     pub fn name(self) -> &'static str {
         match self {
-            Page::Play => "Play",
+            Page::Play => "Home",
             Page::Mods => "Mods",
-            Page::Packs => "Resource Pack",
+            Page::Packs => "Resource Packs",
             Page::Shaders => "Shaders",
             Page::Compiler => "Compiler",
-            Page::Installed => "Installed",
+            Page::Installed => "Versions",
             Page::Settings => "Settings",
             Page::Skins => "Skins",
             Page::Music => "Music",
+        }
+    }
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Page::Packs => "Packs",
+            other => other.name(),
         }
     }
     pub fn is_catalog(self) -> bool {
@@ -612,6 +824,7 @@ type IconData = (String, u32, u32, Vec<u8>, Option<String>);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InstalledSubTab {
     #[default]
+    Instances,
     Library,
     FileManager,
 }
@@ -740,6 +953,13 @@ pub struct Catalog {
     pub compiler_query: String,
     pub compiler_logs: Vec<String>,
     pub last_port_result: Option<horizon_port_pack::android_port::AndroidPortResult>,
+    pub new_instance_open: bool,
+    pub new_instance_name: String,
+    pub new_instance_loader: InstanceLoader,
+    pub pending_delete_instance: Option<u32>,
+    pub news_modal_open: bool,
+    pub hero_slide: usize,
+    pub global_search: String,
     worker: Option<mpsc::Receiver<Result<Reply, String>>>,
     search_worker: Option<mpsc::Receiver<Result<Vec<Project>, String>>>,
     icon_worker: Option<mpsc::Receiver<IconData>>,
@@ -763,7 +983,7 @@ impl Catalog {
             bundled_enabled: Default::default(),
             sections: [true, true, true],
             pending_delete: None,
-            installed_sub_tab: InstalledSubTab::Library,
+            installed_sub_tab: InstalledSubTab::Instances,
             installed_filter: InstalledFilter::All,
             installed_sort: InstalledSort::Name,
             installed_query: String::new(),
@@ -810,6 +1030,13 @@ impl Catalog {
                 "Select a Java .jar, Modrinth .mrpack, or 26.2 data pack — or enter a Modrinth mod slug/URL above.".into(),
             ],
             last_port_result: None,
+            new_instance_open: false,
+            new_instance_name: String::new(),
+            new_instance_loader: InstanceLoader::VortexNative,
+            pending_delete_instance: None,
+            news_modal_open: false,
+            hero_slide: 0,
+            global_search: String::new(),
             worker: None,
             search_worker: None,
             icon_worker: None,
@@ -2828,6 +3055,8 @@ impl Catalog {
             Some("installed_search") => &mut self.installed_query,
             Some("compiler_query") => &mut self.compiler_query,
             Some("fm_rename" | "fm_new_folder") => &mut self.fm_input_text,
+            Some("new_instance_name") => &mut self.new_instance_name,
+            Some("global_search") => &mut self.global_search,
             _ => &mut self.query,
         };
         match out {
@@ -2865,6 +3094,40 @@ impl Catalog {
                 } else if self.editing == Some("installed_search") {
                     self.editing = None;
                     self.scroll = 0.0;
+                    return;
+                } else if self.editing == Some("new_instance_name") {
+                    self.editing = None;
+                    crate::platform::hide();
+                    if matches!(out, Output::Enter) && self.new_instance_open {
+                        let name = self.new_instance_name.clone();
+                        let loader = self.new_instance_loader;
+                        match self.config.create_instance(home, &name, loader) {
+                            Ok(_) => {
+                                let label = self.config.active_instance().name;
+                                self.new_instance_open = false;
+                                self.new_instance_name.clear();
+                                self.refresh(home);
+                                self.status = format!("Created & selected instance '{label}'.");
+                            }
+                            Err(err) => self.status = err,
+                        }
+                    }
+                    return;
+                } else if self.editing == Some("global_search") {
+                    self.editing = None;
+                    crate::platform::hide();
+                    if matches!(out, Output::Enter) {
+                        let q = self.global_search.trim().to_owned();
+                        if !q.is_empty() {
+                            if !self.page.is_catalog() {
+                                self.page = Page::Mods;
+                            }
+                            self.query = q;
+                            self.offset = 0;
+                            self.scroll = 0.0;
+                            self.search(home);
+                        }
+                    }
                     return;
                 } else if self.editing == Some("compiler_query") {
                     self.editing = None;

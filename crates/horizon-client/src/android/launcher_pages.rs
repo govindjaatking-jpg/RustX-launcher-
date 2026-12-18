@@ -85,6 +85,10 @@ fn my3_text() -> u32 {
 fn my3_muted() -> u32 {
     horizon_client::ui_theme::active_theme().text_muted
 }
+#[inline]
+fn my3_accent_tile(accent: u32, is_light: bool) -> u32 {
+    color::with_alpha(accent, if is_light { 0.14 } else { 0.16 })
+}
 
 /// Smooth 60fps UI animation state across navigation, pages, accordions, theme previews, progress bars, and modals.
 /// Automatically respects `motion::reduced_motion()` on low-end Android hardware.
@@ -214,7 +218,7 @@ impl AnimState {
             // Begin gently gliding the shell in as the intro dissolves.
             self.shell_intro_t = (self.shell_intro_t + raw_dt.min(0.05) * 2.2).min(1.0);
         }
-        // Smooth Zalith cut_into / BounceInUp cadence (~230ms fade, crisp spring slide)
+        // Smooth fade and spring slide cadence (~230ms fade, crisp spring slide)
         self.page_fade = (self.page_fade + dt * 4.4).min(1.0);
         self.page_slide *= (1.0 - speed).max(0.0);
         self.sub_tab_t = (self.sub_tab_t + dt * 5.2).min(1.0);
@@ -455,6 +459,18 @@ pub(super) enum Action {
     MusicRemoveIndex(usize),
     MusicOpenSpotify,
     MusicMediaKey(i32),
+    SetHeroSlide(usize),
+    OpenNewsModal,
+    CloseNewsModal,
+    OpenNewInstanceModal,
+    CloseNewInstanceModal,
+    SetNewInstanceLoader(crate::catalog::InstanceLoader),
+    ConfirmCreateInstance,
+    PlayInstance(u32),
+    RequestDeleteInstance(u32),
+    ConfirmDeleteInstance(u32),
+    OpenCompilerPreset(crate::catalog::CompilerMode, &'static str),
+    OpenVersionsTab(crate::catalog::InstalledSubTab),
     SetInstalledSubTab(crate::catalog::InstalledSubTab),
     SetInstalledFilter(crate::catalog::InstalledFilter),
     CycleInstalledSort,
@@ -514,7 +530,7 @@ pub(super) fn button(
         },
     );
     if !accent {
-        ui.stroke_rounded(x, y, w, h, radius, 2.0, my3_border());
+        ui.stroke_rounded(x, y, w, h, radius, 1.0, my3_border());
     } else {
         ui.stroke_rounded(
             x,
@@ -522,8 +538,8 @@ pub(super) fn button(
             w,
             h,
             radius,
-            2.0,
-            color::with_alpha(my3_text(), 0.24),
+            1.0,
+            color::with_alpha(color::hex(0xFFFFFF, 255), 0.22),
         );
     }
     let padding = (w * 0.055).clamp(4.0, 9.0);
@@ -548,7 +564,7 @@ pub(super) fn button(
     };
     let ty = y + ((h - font * 1.45) * 0.5).max(2.0);
     ui.text(
-        Face::Medium,
+        if accent { Face::SemiBold } else { Face::Medium },
         font,
         tx,
         ty,
@@ -850,16 +866,56 @@ enum SettingControl<'a> {
 
 fn page_icon(page: Page) -> Icon {
     match page {
-        Page::Play => Icon::Play,
+        Page::Play => Icon::Home,
         Page::Mods => Icon::Mods,
         Page::Packs => Icon::Packs,
         Page::Shaders => Icon::Shaders,
         Page::Compiler => Icon::Terminal,
-        Page::Installed => Icon::Installed,
+        Page::Installed => Icon::Cube,
         Page::Settings => Icon::Settings,
         Page::Skins => Icon::Skins,
         Page::Music => Icon::Music,
     }
+}
+
+/// Pushes a hit target strictly clamped to `[view_top, view_bottom]` so scrolled cards
+/// never intercept taps over the header or portrait bottom navigation bar.
+fn push_clipped_target(
+    targets: &mut Vec<([f32; 4], Action)>,
+    rect: [f32; 4],
+    action: Action,
+    view_top: f32,
+    view_bottom: f32,
+) {
+    let y0 = rect[1].max(view_top);
+    let y1 = (rect[1] + rect[3]).min(view_bottom);
+    if y1 - y0 >= 4.0 {
+        targets.push(([rect[0], y0, rect[2], y1 - y0], action));
+    }
+}
+
+fn button_clipped(
+    ui: &mut Ui,
+    targets: &mut Vec<([f32; 4], Action)>,
+    rect: [f32; 4],
+    label: &str,
+    action: Action,
+    accent: bool,
+    view_top: f32,
+    view_bottom: f32,
+) {
+    if rect[1] + rect[3] < view_top || rect[1] > view_bottom {
+        return;
+    }
+    let before = targets.len();
+    button(ui, targets, rect, label, action, accent);
+    for (r, _) in &mut targets[before..] {
+        let y0 = r[1].max(view_top);
+        let y1 = (r[1] + r[3]).min(view_bottom);
+        r[1] = y0;
+        r[3] = (y1 - y0).max(0.0);
+    }
+    targets.truncate(before + targets[before..].iter().filter(|(r, _)| r[3] >= 4.0).count());
 }
 
 fn icon_action_button(
@@ -1319,7 +1375,7 @@ impl Launcher {
         let active_th = horizon_client::ui_theme::active_theme();
         ui.draw_theme_background(0.0, 0.0, w, h, &active_th);
 
-        // Zalith-style SlideInDown / BounceInLeft entrance offset (0.0 once settled)
+        // Subtle entrance offset (0.0 once settled)
         let shell_t = if horizon_client::ui_theme::motion::reduced_motion() {
             1.0
         } else {
@@ -1336,133 +1392,33 @@ impl Launcher {
             (1.0 - horizon_client::ui_theme::motion::ease_out_back(shell_t)) * -26.0
         };
 
-        // ---- ZalithLauncher Signature Tinted Top Bar + Soft Drop Shadow ----
-        ui.fill(0.0, hdr_dy, w, 54.0, active_th.header_bg);
-        ui.fill(0.0, 54.0 + hdr_dy, w, 5.0, horizon_client::hud::rgba(0, 0, 0, 38));
-        ui.fill(0.0, 53.0 + hdr_dy, w, 1.0, horizon_client::hud::rgba(255, 255, 255, 34));
-        ui.horizon_logo(18.0, 12.0 + hdr_dy, 28.0);
-        let account_name = self
-            .login
-            .profile
-            .clone()
-            .unwrap_or_else(|| self.catalog.config.name.clone());
-        let account_text_w = ui.measure(Face::Medium, 13.5, &account_name).min(136.0);
-        let max_pill_w = (w - 196.0).clamp(104.0, 204.0);
-        let pill_w = (account_text_w + 64.0).clamp(104.0, max_pill_w);
-        let pill_x = (w - 14.0 - pill_w).max(140.0);
-        let pill_y = 6.0 + hdr_dy;
-        let pill_h = 42.0;
-
-        let hdr_c = active_th.header_bg;
-        let hdr_lum = 0.299 * (hdr_c & 0xFF) as f32
-            + 0.587 * ((hdr_c >> 8) & 0xFF) as f32
-            + 0.114 * ((hdr_c >> 16) & 0xFF) as f32;
-        let hdr_fg = if hdr_lum < 185.0 {
-            color::hex(0xFFFFFF, 255)
+        // ---- Responsive Vortex Launcher Shell (Sidebar on landscape/tablet, Bottom Bar on portrait) ----
+        let is_portrait = w < 540.0;
+        let sidebar_w = if is_portrait {
+            0.0
+        } else if w < 680.0 {
+            162.0
         } else {
-            color::hex(0x10181B, 255)
+            192.0
         };
-        let hdr_sub = color::with_alpha(hdr_fg, 0.80);
-        let hdr_btn_bg = if hdr_lum < 185.0 {
-            horizon_client::hud::rgba(255, 255, 255, 34)
-        } else {
-            horizon_client::hud::rgba(0, 0, 0, 22)
+        let header_h = 56.0;
+        let bottom_nav_h = if is_portrait { 58.0 } else { 0.0 };
+        let page_h = (h - bottom_nav_h).max(180.0);
+
+        let nav_start_y = 68.0;
+        let nav_step = ((h - nav_start_y - 74.0) / Page::ALL.len() as f32).clamp(36.0, 46.0);
+        let nav_h = (nav_step - 5.0).clamp(32.0, 41.0);
+        let mapped_nav_page = match self.catalog.page {
+            Page::Compiler => Some(Page::Installed),
+            Page::Shaders | Page::Music => None,
+            other => Some(other),
         };
-
-        let eq_btn_rect = [(pill_x - 48.0).max(92.0), pill_y, 42.0, pill_h];
-        ui.rounded(eq_btn_rect[0], eq_btn_rect[1], eq_btn_rect[2], eq_btn_rect[3], 10.0, hdr_btn_bg);
-        ui.icon(
-            Icon::Gamepad,
-            eq_btn_rect[0] + 12.0,
-            eq_btn_rect[1] + 12.0,
-            18.0,
-            hdr_fg,
-        );
-        self.targets.push((eq_btn_rect, Action::OpenControlEditor));
-
-        let mut brand_right = eq_btn_rect[0] - 12.0;
-        if w >= 460.0 && eq_btn_rect[0] - 48.0 > 180.0 {
-            let mus_r = [eq_btn_rect[0] - 48.0, pill_y, 42.0, pill_h];
-            let mus_bg = if self.music.playing || self.catalog.page == Page::Music {
-                color::with_alpha(my3_accent(), 0.34)
-            } else {
-                hdr_btn_bg
-            };
-            ui.rounded(mus_r[0], mus_r[1], mus_r[2], mus_r[3], 10.0, mus_bg);
-            ui.icon(Icon::Music, mus_r[0] + 12.0, mus_r[1] + 12.0, 18.0, hdr_fg);
-            self.targets.push((mus_r, Action::Page(Page::Music)));
-            brand_right = mus_r[0] - 12.0;
-        }
-
-        let brand_w = (brand_right - 54.0).max(70.0);
-        let fitted_brand = ui.fit_text(Face::SemiBold, 16.0, "Vortex Launcher", brand_w);
-        ui.text(Face::SemiBold, 16.0, 54.0, 10.0 + hdr_dy, hdr_fg, &fitted_brand);
-        let version_line = format!("v{} • Android", crate::backend::VERSION);
-        let fitted_version = ui.fit_text(Face::Regular, 11.0, &version_line, brand_w);
-        ui.text(
-            Face::Regular,
-            11.0,
-            54.0,
-            30.0 + hdr_dy,
-            hdr_sub,
-            &fitted_version,
-        );
-
-        // Top-right Account Selector with avatar head, username, and chevron.
-        ui.rounded(pill_x, pill_y, pill_w, pill_h, 10.0, my3_surface());
-        ui.stroke_rounded(pill_x, pill_y, pill_w, pill_h, 10.0, 1.2, my3_border());
-        ui.avatar_head_2d(pill_x + 7.0, pill_y + 7.0, 28.0, &account_name);
-        if self.login.signed_in {
-            ui.rounded(pill_x + 27.0, pill_y + 27.0, 9.0, 9.0, 4.5, my3_bg());
-            ui.rounded(
-                pill_x + 28.0,
-                pill_y + 28.0,
-                7.0,
-                7.0,
-                3.5,
-                color::hex(0x59D98E, 255),
-            );
-        }
-        let fitted_acct = ui.fit_text(Face::Medium, 13.5, &account_name, pill_w - 64.0);
-        ui.text(
-            Face::Medium,
-            13.5,
-            pill_x + 40.0,
-            pill_y + 11.0,
-            my3_text(),
-            &fitted_acct,
-        );
-        ui.icon(
-            Icon::ChevronDown,
-            pill_x + pill_w - 22.0,
-            pill_y + 15.0,
-            12.0,
-            my3_muted(),
-        );
-        self.targets
-            .push(([pill_x, pill_y, pill_w, pill_h], Action::Account));
-
-        // ---- Left Obsidian Minecraft NavigationRail + Active Emerald Indicator ----
-        let sidebar_w = if w < 440.0 {
-            112.0
-        } else if w < 560.0 {
-            140.0
-        } else {
-            188.0
-        };
-        let rail_h = (h - 68.0).max(40.0);
-        ui.rounded(6.0 + rail_dx, 60.0, sidebar_w - 8.0, rail_h, 12.0, active_th.sidebar_bg);
-        ui.stroke_rounded(6.0 + rail_dx, 60.0, sidebar_w - 8.0, rail_h, 12.0, 1.0, my3_border());
-        let nav_start_y = 62.0;
-        let nav_step = ((h - nav_start_y - 12.0) / Page::ALL.len() as f32).clamp(32.0, 48.0);
-        let nav_h = (nav_step - 4.0).clamp(28.0, 44.0);
-        let selected_idx = Page::ALL
-            .iter()
-            .position(|p| *p == self.catalog.page)
-            .unwrap_or(0);
-        let target_nav_y = nav_start_y + selected_idx as f32 * nav_step;
+        let selected_idx = mapped_nav_page.and_then(|mp| Page::ALL.iter().position(|p| *p == mp));
+        let target_nav_y = nav_start_y + selected_idx.unwrap_or(0) as f32 * nav_step;
         let has_any_modal = self.catalog.project_modal.is_some()
             || self.catalog.fm_modal.is_some()
+            || self.catalog.new_instance_open
+            || self.catalog.news_modal_open
             || self.chooser.is_some()
             || self.login.visible
             || self.exit_confirmation;
@@ -1474,80 +1430,240 @@ impl Launcher {
             self.catalog.sections,
         );
 
-        // Jetpack Compose NavigationRailItem stadium active indicator (secondaryContainer fill, no harsh wireframe border)
-        let vel_stretch = (self.anim.nav_pill_vel.abs() * 0.012).clamp(0.0, 4.5);
-        let pill_draw_y = self.anim.nav_pill_y - vel_stretch * 0.5;
-        let pill_draw_h = nav_h + vel_stretch;
-        let pill_rad = horizon_client::ui_theme::motion::morph_radius(
-            pill_draw_h * 0.5,
-            pill_draw_h * 0.42,
-            pill_draw_h * 0.36,
-            (vel_stretch / 4.5).clamp(0.0, 1.0),
-            0.0,
-        );
-        let nav_pill_r = pill_rad.min(10.0);
-        ui.rounded(
-            12.0 + rail_dx,
-            pill_draw_y,
-            sidebar_w - 24.0,
-            pill_draw_h,
-            nav_pill_r,
-            my3_nav_active(),
-        );
-        ui.stroke_rounded(
-            12.0 + rail_dx,
-            pill_draw_y,
-            sidebar_w - 24.0,
-            pill_draw_h,
-            nav_pill_r,
+        // 1. Seamless Top Header Bar
+        let hdr_x = sidebar_w;
+        let hdr_w = (w - hdr_x).max(120.0);
+        ui.fill(hdr_x, hdr_dy, hdr_w, header_h, active_th.header_bg);
+        ui.fill(
+            hdr_x,
+            header_h - 1.0 + hdr_dy,
+            hdr_w,
             1.0,
-            color::with_alpha(my3_accent(), 0.36),
-        );
-        ui.rounded(
-            12.0 + rail_dx,
-            pill_draw_y + 7.0,
-            3.2,
-            (pill_draw_h - 14.0).max(10.0),
-            1.6,
-            my3_accent(),
+            color::with_alpha(my3_border(), 0.72),
         );
 
-        for (i, page) in Page::ALL.iter().enumerate() {
-            let nx = 10.0 + rail_dx;
-            let ny = nav_start_y + i as f32 * nav_step;
-            let nw = sidebar_w - 20.0;
-            let selected = *page == self.catalog.page;
-            let ic_col = if selected { my3_accent() } else { my3_muted() };
-            let fg = if selected { my3_text() } else { my3_muted() };
-            ui.icon(
-                page_icon(*page),
-                nx + 16.0,
-                ny + (nav_h - 17.0) * 0.5,
-                17.0,
-                ic_col,
+        let account_name = self
+            .login
+            .profile
+            .clone()
+            .unwrap_or_else(|| self.catalog.config.name.clone());
+        let btn_h = 36.0;
+        let btn_y = (header_h - btn_h) * 0.5 + hdr_dy;
+        let mut right_cursor = w - 14.0;
+
+        // Account pill (avatar + name on wide, compact avatar on narrow portrait)
+        let compact_acct = w < 410.0;
+        let acct_w = if compact_acct {
+            36.0
+        } else {
+            let tw = ui.measure(Face::Medium, 12.2, &account_name).min(104.0);
+            (tw + 52.0).clamp(96.0, 166.0)
+        };
+        right_cursor -= acct_w;
+        let pill_r = [right_cursor, btn_y, acct_w, btn_h];
+        ui.rounded(pill_r[0], pill_r[1], pill_r[2], pill_r[3], 10.0, my3_surface());
+        ui.stroke_rounded(pill_r[0], pill_r[1], pill_r[2], pill_r[3], 10.0, 1.0, my3_border());
+        ui.avatar_head_2d(pill_r[0] + 6.0, pill_r[1] + 6.0, 24.0, &account_name);
+        if self.login.signed_in {
+            ui.rounded(pill_r[0] + 23.0, pill_r[1] + 23.0, 8.0, 8.0, 4.0, active_th.header_bg);
+            ui.rounded(pill_r[0] + 24.0, pill_r[1] + 24.0, 6.0, 6.0, 3.0, my3_accent());
+        }
+        if !compact_acct {
+            let fitted_acct = ui.fit_text(Face::Medium, 12.2, &account_name, acct_w - 50.0);
+            ui.text(Face::Medium, 12.2, pill_r[0] + 35.0, pill_r[1] + 9.0, my3_text(), &fitted_acct);
+            ui.icon(Icon::ChevronDown, pill_r[0] + acct_w - 17.0, pill_r[1] + 13.0, 10.0, my3_muted());
+        }
+        self.targets.push((pill_r, Action::Account));
+        right_cursor -= 8.0;
+
+        // Top-bar quick icon buttons: Controls, Music, Shaders (1-tap access, all real)
+        for (ic, act, active) in [
+            (Icon::Gamepad, Action::OpenControlEditor, false),
+            (Icon::Music, Action::Page(Page::Music), self.catalog.page == Page::Music || self.music.playing),
+            (Icon::Shaders, Action::Page(Page::Shaders), self.catalog.page == Page::Shaders),
+        ] {
+            if right_cursor - btn_h < hdr_x + if is_portrait { 96.0 } else { 150.0 } {
+                break;
+            }
+            right_cursor -= btn_h;
+            let r = [right_cursor, btn_y, btn_h, btn_h];
+            ui.rounded(r[0], r[1], r[2], r[3], 10.0, if active { my3_accent() } else { my3_surface() });
+            ui.stroke_rounded(
+                r[0],
+                r[1],
+                r[2],
+                r[3],
+                10.0,
+                1.0,
+                if active { my3_accent() } else { my3_border() },
             );
-            let face = if selected { Face::SemiBold } else { Face::Medium };
-            let label = ui.fit_text(face, 13.5, page.name(), nw - 44.0);
-            ui.text(
-                face,
-                13.5,
-                nx + 41.0,
-                ny + (nav_h - 19.0) * 0.5,
-                fg,
-                &label,
-            );
-            self.targets
-                .push(([nx, ny, nw, nav_h], Action::Page(*page)));
+            ui.icon(ic, r[0] + 9.5, r[1] + 9.5, 17.0, if active { my3_on_accent() } else { my3_text() });
+            self.targets.push((r, act));
+            right_cursor -= 7.0;
         }
 
-        // ---- Main Content Area (responsive padding for narrow portrait, phone & tablet) ----
-        let content_gap = if w < 440.0 { 12.0 } else { 24.0 };
+        // Left of header: compact Vortex emblem on portrait + sleek pill global search bar
+        let mut left_cursor = hdr_x + if is_portrait { 12.0 } else { 20.0 };
+        if is_portrait {
+            let mark_r = [left_cursor, btn_y, 34.0, btn_h];
+            ui.rounded(mark_r[0], mark_r[1], mark_r[2], mark_r[3], 10.0, my3_accent_tile(active_th.accent, active_th.is_light));
+            ui.icon(Icon::HorizonLogo, mark_r[0] + 7.0, mark_r[1] + 8.0, 20.0, my3_accent());
+            self.targets.push((mark_r, Action::Page(Page::Play)));
+            left_cursor += 42.0;
+        }
+        let search_max_w = (right_cursor - left_cursor - 6.0).min(420.0);
+        if search_max_w >= 86.0 {
+            let sr = [left_cursor, btn_y, search_max_w, btn_h];
+            let editing_global = self.catalog.editing == Some("global_search");
+            ui.rounded(sr[0], sr[1], sr[2], sr[3], 18.0, if editing_global { my3_surface_high() } else { my3_card_bg() });
+            ui.stroke_rounded(
+                sr[0],
+                sr[1],
+                sr[2],
+                sr[3],
+                18.0,
+                if editing_global { 1.4 } else { 1.0 },
+                if editing_global { my3_accent() } else { my3_border() },
+            );
+            ui.icon(
+                Icon::Search,
+                sr[0] + 13.0,
+                sr[1] + 10.5,
+                15.0,
+                if editing_global { my3_accent() } else { my3_muted() },
+            );
+            let shown = if self.catalog.global_search.is_empty() {
+                if search_max_w < 190.0 {
+                    "Search mods..."
+                } else {
+                    "Search mods, packs, shaders..."
+                }
+            } else {
+                &self.catalog.global_search
+            };
+            ui.text_clipped(
+                Face::Regular,
+                12.0,
+                sr[0] + 34.0,
+                sr[1] + 9.0,
+                (sr[2] - 46.0).max(24.0),
+                if self.catalog.global_search.is_empty() { my3_muted() } else { my3_text() },
+                shown,
+            );
+            self.targets.push((sr, Action::Field("global_search")));
+        }
+
+        // 2. Full-Height Matte Black Left Sidebar (Landscape / Tablet)
+        if !is_portrait {
+            let sx = rail_dx;
+            ui.fill(sx, 0.0, sidebar_w, h, active_th.sidebar_bg);
+            // Subtle original bottom-left emerald voxel-square glow
+            if !active_th.is_light && h > 260.0 {
+                let glow_h = 152.0f32.min(h * 0.40);
+                ui.fill_gradient(
+                    sx,
+                    h - glow_h,
+                    sidebar_w,
+                    glow_h,
+                    horizon_client::ui_theme::GradientDirection::Vertical,
+                    color::with_alpha(my3_accent(), 0.0),
+                    color::with_alpha(my3_accent(), 0.14),
+                    None,
+                    8,
+                );
+                let sq = 16.0;
+                let nav_end = nav_start_y + Page::ALL.len() as f32 * nav_step;
+                for (cx, cy, a) in [
+                    (18.0f32, 128.0f32, 0.06f32),
+                    (52.0, 118.0, 0.09),
+                    (86.0, 132.0, 0.05),
+                    (122.0, 110.0, 0.08),
+                    (34.0, 96.0, 0.11),
+                    (68.0, 84.0, 0.14),
+                    (104.0, 92.0, 0.10),
+                    (138.0, 78.0, 0.07),
+                    (24.0, 62.0, 0.09),
+                    (84.0, 62.0, 0.12),
+                ] {
+                    if cx + sq < sidebar_w - 6.0 && h - cy > nav_end {
+                        ui.rounded(sx + cx, h - cy, sq, sq, 3.0, color::with_alpha(my3_accent(), a));
+                    }
+                }
+            }
+            ui.fill(sx + sidebar_w - 1.0, 0.0, 1.0, h, color::with_alpha(my3_border(), 0.78));
+
+            // Custom VORTEX LAUNCHER brand lockup
+            let lx = sx + 15.0;
+            let ly = 13.0;
+            ui.rounded(lx, ly, 32.0, 32.0, 9.0, my3_accent_tile(active_th.accent, active_th.is_light));
+            ui.stroke_rounded(lx, ly, 32.0, 32.0, 9.0, 1.0, color::with_alpha(my3_accent(), 0.48));
+            ui.icon(Icon::HorizonLogo, lx + 6.0, ly + 6.0, 20.0, my3_accent());
+            let word_max = (sidebar_w - 60.0).max(60.0);
+            ui.text_clipped(Face::SemiBold, 16.5, lx + 40.0, ly + 1.0, word_max, my3_text(), "VORTEX");
+            ui.text_clipped(Face::Medium, 9.0, lx + 40.5, ly + 20.5, word_max, my3_accent(), "LAUNCHER");
+            self.targets.push(([sx + 8.0, 6.0, sidebar_w - 16.0, 46.0], Action::Page(Page::Play)));
+
+            // Spring-animated solid neon-green active nav pill
+            if selected_idx.is_some() {
+                let vel_stretch = (self.anim.nav_pill_vel.abs() * 0.010).clamp(0.0, 3.5);
+                let py = self.anim.nav_pill_y - vel_stretch * 0.5;
+                let ph = nav_h + vel_stretch;
+                let pr = (ph * 0.30).clamp(10.0, 13.0);
+                ui.rounded(
+                    sx + 10.0,
+                    py - 1.5,
+                    sidebar_w - 20.0,
+                    ph + 3.0,
+                    pr + 1.5,
+                    color::with_alpha(my3_accent(), if active_th.is_light { 0.16 } else { 0.20 }),
+                );
+                ui.rounded(sx + 12.0, py, sidebar_w - 24.0, ph, pr, my3_accent());
+            }
+
+            for (i, p_item) in Page::ALL.iter().enumerate() {
+                let nx = sx + 12.0;
+                let ny = nav_start_y + i as f32 * nav_step;
+                let nw = sidebar_w - 24.0;
+                let selected = selected_idx == Some(i);
+                ui.icon(
+                    page_icon(*p_item),
+                    nx + 14.0,
+                    ny + (nav_h - 17.0) * 0.5,
+                    17.0,
+                    if selected { my3_on_accent() } else { my3_muted() },
+                );
+                let face = if selected { Face::SemiBold } else { Face::Medium };
+                let label = ui.fit_text(face, 12.8, p_item.name(), (nw - 44.0).max(40.0));
+                ui.text(face, 12.8, nx + 39.0, ny + (nav_h - 17.5) * 0.5, if selected { my3_on_accent() } else { my3_text() }, &label);
+                self.targets.push(([nx, ny, nw, nav_h], Action::Page(*p_item)));
+            }
+
+            // Bottom version pill inside sidebar (opens News & Changelog)
+            let badge_h = 46.0;
+            let badge_y = h - badge_h - 12.0;
+            if badge_y > nav_start_y + Page::ALL.len() as f32 * nav_step + 4.0 {
+                let br = [sx + 12.0, badge_y, sidebar_w - 24.0, badge_h];
+                ui.rounded(br[0], br[1], br[2], br[3], 12.0, color::with_alpha(my3_surface(), 0.94));
+                ui.stroke_rounded(br[0], br[1], br[2], br[3], 12.0, 1.0, my3_border());
+                ui.icon(Icon::Bolt, br[0] + 12.0, br[1] + 13.0, 19.0, my3_accent());
+                ui.text_clipped(Face::SemiBold, 12.2, br[0] + 38.0, br[1] + 7.5, br[2] - 50.0, my3_text(), "Vortex");
+                let ver_s = format!("v{}", crate::updater::CURRENT_VERSION);
+                ui.text_clipped(Face::Mono, 10.0, br[0] + 38.0, br[1] + 24.5, br[2] - 50.0, my3_muted(), &ver_s);
+                if self.catalog.update_info.is_some() {
+                    ui.rounded(br[0] + br[2] - 14.0, br[1] + 10.0, 7.0, 7.0, 3.5, my3_accent());
+                }
+                self.targets.push((br, Action::OpenNewsModal));
+            }
+        }
+
+        // ---- Main Content Area (responsive padding for portrait phone, landscape phone & tablet) ----
+        let content_gap = if is_portrait { 12.0 } else if w < 680.0 { 16.0 } else { 22.0 };
         let content_x = sidebar_w + content_gap;
         let content_w = (w - content_x - content_gap).max(160.0);
-        let compact = content_w < 430.0;
+        let compact = content_w < 460.0;
         let page = self.catalog.page;
-        let slide_y = self.anim.page_slide * 0.35;
-        ui.set_stagger_transition(self.anim.page_fade, content_x, 52.0);
+        let slide_y = self.anim.page_slide * 0.30;
+        ui.set_stagger_transition(self.anim.page_fade, content_x, header_h);
 
         // When any catalog item (Mod, Pack, Shader) is downloading/installing, take the entire
         // middle screen to show the MY3 downloading view with Speed, ETA, and Steps.
@@ -1679,478 +1795,582 @@ impl Launcher {
                 let touch_cfg = horizon_client::touch::Settings::load_from(
                     &game_home.join("horizon-touch.json"),
                 );
-                let card_y = 60.0 + slide_y;
-                let bottom_reserve = if self.error.is_some() || !self.catalog.status.is_empty() {
-                    46.0
+                let active_inst = self.catalog.config.active_instance();
+                let recent_insts = self.catalog.config.recent_instances();
+                let active_mods = self
+                    .catalog
+                    .local
+                    .iter()
+                    .filter(|i| i.kind == horizon_client::content_files::Kind::Mods && i.enabled)
+                    .count()
+                    + self.catalog.bundled_enabled.len();
+                let active_shaders = self
+                    .catalog
+                    .local
+                    .iter()
+                    .filter(|i| i.kind == horizon_client::content_files::Kind::Shaders && i.enabled)
+                    .count();
+                let view_top = header_h + 2.0;
+                let view_bottom = (page_h - 4.0).max(view_top + 120.0);
+                let view_h = view_bottom - view_top;
+                let wide_home = content_w >= 540.0;
+                let gap = if wide_home { 14.0 } else { 10.0 };
+                let hero_h = if wide_home { 186.0 } else if compact { 166.0 } else { 178.0 };
+                let news_h = if wide_home { hero_h } else { 152.0 };
+                let qp_h = 84.0;
+                let recent_h = 82.0;
+                let feat_cols: usize = if content_w >= 620.0 {
+                    5
+                } else if content_w >= 390.0 {
+                    3
                 } else {
-                    16.0
+                    2
                 };
-                let short_h = h < 390.0;
-                let narrow_play = content_w < 360.0;
-                let v_gap = if short_h { 8.0 } else { 10.0 };
-                let total_avail_h = (h - card_y - bottom_reserve).clamp(220.0, 560.0);
-                let has_discord = COMMUNITY_DISCORD_URL.is_some();
-                let notice_h = if narrow_play && has_discord {
-                    88.0
-                } else if compact {
-                    52.0
-                } else {
-                    50.0
-                };
-                let hero_h = if narrow_play {
-                    152.0
-                } else {
-                    ((total_avail_h - notice_h - v_gap) * 0.44).clamp(96.0, 140.0)
-                };
-                let notice_y = card_y + hero_h + v_gap;
-                let bento_y = notice_y + notice_h + v_gap;
-                let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
+                let feat_rows = 5usize.div_ceil(feat_cols);
+                let feat_card_h = if wide_home { 116.0 } else { 110.0 };
+                let engine_h = if compact { 130.0 } else { 90.0 };
 
-                // Vortex Launcher Zalith Edition banner (optional Discord CTA once configured)
-                ui.rounded(content_x, notice_y, content_w, notice_h, 10.0, mc_diamond_soft());
-                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 10.0, 1.1, color::with_alpha(mc_diamond_accent(), 0.55));
-                ui.rounded(content_x + 2.0, notice_y + 7.0, 3.0, (notice_h - 14.0).max(10.0), 1.5, mc_diamond_accent());
-                let (disc_r, text_w) = if !has_discord {
-                    ([0.0; 4], (content_w - 24.0).max(80.0))
-                } else if narrow_play {
-                    (
-                        [content_x + 12.0, notice_y + 42.0, (content_w - 24.0).max(96.0), 38.0],
-                        (content_w - 24.0).max(80.0),
-                    )
+                let mut total_h = 12.0 + hero_h + gap;
+                if !wide_home {
+                    total_h += news_h + gap;
+                }
+                total_h += 24.0 + qp_h + gap;
+                if !wide_home {
+                    total_h += 66.0 + gap;
+                }
+                total_h += 24.0 + recent_h + gap;
+                if !wide_home {
+                    total_h += 92.0 + gap;
+                }
+                total_h += 24.0 + feat_rows as f32 * (feat_card_h + 10.0) + gap;
+                total_h += engine_h + 44.0;
+
+                let max_scroll = (total_h - view_h).max(0.0);
+                self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
+                self.list_view = Some([view_top, view_bottom, max_scroll]);
+
+                ui.set_clip(Some([content_x - 4.0, view_top, content_w + 8.0, view_h]));
+                let mut cur_y = view_top + 12.0 + slide_y - self.catalog.scroll;
+                let card_y = cur_y;
+                let t = horizon_client::ui_theme::motion::ambient_time();
+                let anim_on = !horizon_client::ui_theme::motion::reduced_motion()
+                    && !horizon_client::ui_theme::motion::launcher_animations_disabled();
+
+                // ---- 1. Welcome Hero Banner + Latest News ----
+                let hero_w = if wide_home {
+                    ((content_w - gap) * 0.65).floor()
                 } else {
-                    let disc_w = (content_w * 0.30).clamp(112.0, 140.0);
-                    (
-                        [
-                            content_x + content_w - disc_w - 8.0,
-                            notice_y + 5.0,
-                            disc_w,
-                            notice_h - 10.0,
-                        ],
-                        (content_w - disc_w - 28.0).max(80.0),
-                    )
+                    content_w
                 };
+                if !wide_home {
+                    ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
+                } else {
+                    ui.m3_tonal_card(content_x, card_y, hero_w, hero_h, 16.0, true);
+                }
+                let slide = self.catalog.hero_slide % 2;
+                let hero_art = if slide == 0 {
+                    artwork::Art::HeroAurora
+                } else {
+                    artwork::Art::HeroCitadel
+                };
+                ui.rounded(content_x, card_y, hero_w, hero_h, 16.0, color::hex(0x0B100D, 255));
+                if let Some(art) = hero_art.decode() {
+                    ui.banner_image(
+                        hero_art.key(),
+                        art.width,
+                        art.height,
+                        &art.rgba,
+                        content_x,
+                        card_y,
+                        hero_w,
+                        hero_h,
+                        18.0,
+                        true,
+                    );
+                }
+                ui.fill_gradient(
+                    content_x,
+                    card_y,
+                    hero_w * 0.72,
+                    hero_h,
+                    horizon_client::ui_theme::GradientDirection::Horizontal,
+                    color::hex(0x050806, 224),
+                    color::hex(0x050806, 0),
+                    Some((0.55, color::hex(0x050806, 152))),
+                    12,
+                );
+                ui.stroke_rounded(
+                    content_x,
+                    card_y,
+                    hero_w,
+                    hero_h,
+                    16.0,
+                    1.0,
+                    color::with_alpha(my3_accent(), 0.24),
+                );
+
+                // Status badge pill
+                let hx = content_x + 20.0;
+                let badge_txt = if installed {
+                    "MINECRAFT JAVA 26.3 • READY"
+                } else {
+                    "MINECRAFT JAVA 26.3 • SETUP"
+                };
+                let badge_w = (ui.measure(Face::SemiBold, 9.0, badge_txt) + 28.0).min(hero_w - 40.0);
+                ui.rounded(hx, card_y + 16.0, badge_w, 22.0, 11.0, color::hex(0x070B08, 196));
+                ui.stroke_rounded(hx, card_y + 16.0, badge_w, 22.0, 11.0, 1.0, color::with_alpha(my3_accent(), 0.50));
+                ui.rounded(hx + 9.0, card_y + 24.0, 6.0, 6.0, 3.0, my3_accent());
+                ui.text_clipped(Face::SemiBold, 9.0, hx + 20.0, card_y + 20.5, badge_w - 26.0, color::hex(0xE8F3EC, 255), badge_txt);
+
+                // Dual-tone Vortex Launcher headline
+                let title_sz = if hero_w >= 420.0 { 27.0 } else { 22.0 };
+                let vor_w = ui.measure(Face::SemiBold, title_sz, "Vortex ");
+                ui.text(Face::SemiBold, title_sz, hx, card_y + 47.0, color::hex(0xFFFFFF, 255), "Vortex ");
                 ui.text_clipped(
                     Face::SemiBold,
-                    if compact { 11.2 } else { 12.2 },
-                    content_x + 12.0,
-                    notice_y + 6.0,
-                    text_w,
-                    mc_diamond_accent(),
-                    "VORTEX LAUNCHER • ZALITH EDITION",
+                    title_sz,
+                    hx + vor_w,
+                    card_y + 47.0,
+                    (hero_w - vor_w - 36.0).max(60.0),
+                    my3_accent(),
+                    "Launcher",
                 );
-                ui.text_clipped(
-                    Face::Regular,
-                    if compact { 10.8 } else { 11.4 },
-                    content_x + 12.0,
-                    notice_y + 23.0,
-                    text_w,
-                    my3_text(),
-                    "Fast native Minecraft Java 26.3 launcher built in Rust for Android.",
-                );
-                if has_discord {
-                    ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 8.0, my3_accent());
-                    ui.stroke_rounded(
-                        disc_r[0],
-                        disc_r[1],
-                        disc_r[2],
-                        disc_r[3],
-                        8.0,
-                        1.2,
-                        color::with_alpha(my3_text(), 0.25),
+
+                let (sub1, sub2, cta_lbl, cta_act) = if slide == 0 {
+                    (
+                        "Play Minecraft Java Edition",
+                        "with native mobile performance.",
+                        if installed { "Get Started  ->" } else { "Install 26.3  ->" },
+                        if installed {
+                            Action::OpenVersionsTab(crate::catalog::InstalledSubTab::Instances)
+                        } else {
+                            Action::Play
+                        },
+                    )
+                } else {
+                    (
+                        "Port Fabric & Forge mods,",
+                        "shaders & custom 3D skins.",
+                        "Explore Mods  ->",
+                        Action::Page(Page::Mods),
+                    )
+                };
+                ui.text_clipped(Face::Regular, 12.0, hx, card_y + 82.0, hero_w * 0.64, color::hex(0xDCE6DF, 240), sub1);
+                ui.text_clipped(Face::Regular, 12.0, hx, card_y + 99.0, hero_w * 0.64, color::hex(0xB9C8BE, 232), sub2);
+
+                let cta_w = (ui.measure(Face::SemiBold, 11.8, cta_lbl) + 32.0).clamp(118.0, 168.0);
+                let cta_r = [hx, card_y + hero_h - 52.0, cta_w, 34.0];
+                ui.rounded(cta_r[0], cta_r[1], cta_r[2], cta_r[3], 17.0, color::hex(0x071009, 204));
+                ui.stroke_rounded(cta_r[0], cta_r[1], cta_r[2], cta_r[3], 17.0, 1.4, my3_accent());
+                ui.centered_fit(Face::SemiBold, 11.8, cta_r, color::hex(0xFFFFFF, 255), cta_lbl);
+                push_clipped_target(&mut self.targets, cta_r, cta_act, view_top, view_bottom);
+
+                // Carousel dots
+                let dot_y = card_y + hero_h - 15.0;
+                let mut dot_x = content_x + hero_w * 0.5 - 16.0;
+                for si in 0..2usize {
+                    let active = slide == si;
+                    let dw = if active { 18.0 } else { 7.0 };
+                    ui.rounded(dot_x, dot_y, dw, 5.5, 2.75, if active { my3_accent() } else { color::hex(0xFFFFFF, 110) });
+                    push_clipped_target(
+                        &mut self.targets,
+                        [dot_x - 4.0, dot_y - 6.0, dw + 8.0, 18.0],
+                        Action::SetHeroSlide(si),
+                        view_top,
+                        view_bottom,
                     );
-                    ui.centered_fit(
-                        Face::SemiBold,
-                        12.0,
-                        disc_r,
-                        my3_on_accent(),
-                        "Join Discord",
-                    );
-                    self.targets.push((disc_r, Action::Discord));
+                    dot_x += dw + 6.0;
                 }
 
-                // 1. Volt Cobalt Hero Banner Card with sleek glass rim & glowing Split Button CTA
-                ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
-                ui.stroke_rounded(content_x, card_y, content_w, hero_h, 18.0, 1.0, color::with_alpha(my3_border(), 0.42));
-                ui.rounded(
-                    content_x + 13.0,
-                    card_y + 11.0,
-                    52.0,
-                    52.0,
-                    16.0,
-                    color::with_alpha(my3_accent(), 0.14),
-                );
-                ui.rounded(
-                    content_x + 16.0,
-                    card_y + 14.0,
-                    46.0,
-                    46.0,
-                    14.0,
-                    my3_accent_soft(),
-                );
-                ui.border(
-                    content_x + 16.0,
-                    card_y + 14.0,
-                    46.0,
-                    46.0,
-                    14.0,
-                    color::with_alpha(my3_accent(), 0.52),
-                );
-                ui.icon(
-                    Icon::HorizonLogo,
-                    content_x + 28.0,
-                    card_y + 26.0,
-                    22.0,
-                    my3_accent(),
-                );
+                // Latest News Card
+                let (news_x, news_y, news_w) = if wide_home {
+                    (content_x + hero_w + gap, card_y, content_w - hero_w - gap)
+                } else {
+                    (content_x, card_y + hero_h + gap, content_w)
+                };
+                ui.m3_tonal_card(news_x, news_y, news_w, news_h, 16.0, true);
+                ui.icon(Icon::Megaphone, news_x + 14.0, news_y + 14.0, 17.0, my3_accent());
+                ui.text(Face::SemiBold, 13.6, news_x + 37.0, news_y + 13.0, my3_text(), "Latest News");
+                let see_r = [news_x + news_w - 74.0, news_y + 10.0, 62.0, 24.0];
+                ui.centered_fit(Face::Medium, 10.8, see_r, my3_accent(), "See All ->");
+                push_clipped_target(&mut self.targets, see_r, Action::OpenNewsModal, view_top, view_bottom);
 
-                // Primary Play Split Button integrated inside Hero Banner Card (stacked cleanly on narrow portrait)
+                let news_items: [(&str, &str, artwork::Art, Action); 2] = [
+                    (
+                        if self.catalog.update_info.is_some() {
+                            "Update Ready to Install"
+                        } else {
+                            "Vortex Launcher v1.0.2"
+                        },
+                        if let Some(ref info) = self.catalog.update_info {
+                            &info.version
+                        } else {
+                            "New UI • MC Java 26.3"
+                        },
+                        artwork::Art::CardSurvival,
+                        Action::OpenNewsModal,
+                    ),
+                    (
+                        "Fabric & Forge Port Pack",
+                        "Import .jar & .mrpack",
+                        artwork::Art::CardShaders,
+                        Action::OpenCompilerPreset(crate::catalog::CompilerMode::JarMod, ""),
+                    ),
+                ];
+                let item_h = ((news_h - 56.0) * 0.5).clamp(44.0, 60.0);
+                for (ni, (nt, ns, nart, nact)) in news_items.into_iter().enumerate() {
+                    let iy = news_y + 42.0 + ni as f32 * (item_h + 6.0);
+                    let ir = [news_x + 12.0, iy, news_w - 24.0, item_h];
+                    ui.rounded(ir[0], ir[1], ir[2], ir[3], 10.0, my3_card_bg());
+                    let tw = (item_h * 1.50).clamp(56.0, 82.0);
+                    let th = item_h - 8.0;
+                    if let Some(art) = nart.decode() {
+                        ui.banner_image(nart.key(), art.width, art.height, &art.rgba, ir[0] + 4.0, ir[1] + 4.0, tw, th, 12.0, true);
+                    }
+                    let tx = ir[0] + tw + 11.0;
+                    let max_tw = (ir[2] - tw - 17.0).max(40.0);
+                    ui.text_clipped(Face::SemiBold, 11.5, tx, ir[1] + item_h * 0.19, max_tw, my3_text(), nt);
+                    ui.text_clipped(Face::Regular, 10.0, tx, ir[1] + item_h * 0.55, max_tw, my3_muted(), ns);
+                    push_clipped_target(&mut self.targets, ir, nact, view_top, view_bottom);
+                }
+
+                cur_y = if wide_home { card_y + hero_h + gap } else { news_y + news_h + gap };
+
+                // ---- 2. Quick Play Row ----
+                ui.icon(Icon::Cube, content_x, cur_y + 1.0, 16.0, my3_accent());
+                ui.text(Face::SemiBold, 14.0, content_x + 22.0, cur_y, my3_text(), "Quick Play");
+                let rend_chip_txt = format!("Renderer: {}", self.catalog.config.renderer.label());
+                let rend_w = ui.measure(Face::Medium, 10.2, &rend_chip_txt).min(content_w * 0.52);
+                let rend_r = [content_x + content_w - rend_w - 4.0, cur_y + 1.0, rend_w + 4.0, 18.0];
+                ui.text_clipped(Face::Medium, 10.2, rend_r[0], cur_y + 3.0, rend_w, my3_muted(), &rend_chip_txt);
+                push_clipped_target(&mut self.targets, rend_r, Action::Renderer, view_top, view_bottom);
+                cur_y += 24.0;
+
+                let qp_w = if wide_home { ((content_w - gap) * 0.72).floor() } else { content_w };
+                ui.m3_tonal_card(content_x, cur_y, qp_w, qp_h, 16.0, true);
+                ui.isometric_grass_block(content_x + 14.0, cur_y + (qp_h - 54.0) * 0.5, 54.0);
+
                 let is_launching = self.launching || self.session_worker.is_some();
-                let split_total_w = if narrow_play {
-                    (content_w - 32.0).max(120.0)
-                } else if compact {
-                    (content_w * 0.48).clamp(168.0, 240.0)
-                } else {
-                    (content_w * 0.44).clamp(248.0, 316.0)
-                };
-                let split_x = if narrow_play {
-                    content_x + 16.0
-                } else {
-                    content_x + content_w - split_total_w - 16.0
-                };
-                let split_y = if narrow_play {
-                    card_y + 68.0
-                } else {
-                    card_y + 14.0
-                };
-                let split_h = 44.0;
+                let gear_sz = 42.0;
+                let play_w = if qp_w >= 430.0 { 136.0 } else if qp_w >= 320.0 { 112.0 } else { 94.0 };
+                let play_h = 44.0;
+                let play_y = cur_y + (qp_h - play_h) * 0.5;
+                let gear_r = [content_x + qp_w - 14.0 - gear_sz, play_y + 1.0, gear_sz, gear_sz];
+                let play_r = [gear_r[0] - 8.0 - play_w, play_y, play_w, play_h];
 
                 if is_launching && installed {
-                    ui.rounded(split_x, split_y, split_total_w, split_h, 12.0, my3_accent_soft());
-                    ui.stroke_rounded(split_x, split_y, split_total_w, split_h, 12.0, 1.5, my3_accent());
-                    ui.m3_wavy_circular_spinner(
-                        split_x + 22.0,
-                        split_y + 16.0,
-                        7.0,
-                        self.anim.shimmer_phase,
-                    );
+                    ui.rounded(play_r[0], play_r[1], play_r[2], play_r[3], 12.0, my3_accent_soft());
+                    ui.stroke_rounded(play_r[0], play_r[1], play_r[2], play_r[3], 12.0, 1.4, my3_accent());
                     ui.m3_wavy_progress(
-                        split_x + 12.0,
-                        split_y + 32.0,
-                        (split_total_w - 24.0).max(40.0),
-                        5.5,
+                        play_r[0] + 10.0,
+                        play_r[1] + 28.0,
+                        (play_r[2] - 20.0).max(30.0),
+                        5.0,
                         0.68,
                         self.anim.shimmer_phase,
                         false,
                     );
                     ui.centered_fit(
                         Face::SemiBold,
-                        14.0,
-                        [split_x + 34.0, split_y + 3.0, split_total_w - 44.0, 24.0],
-                        my3_text(),
+                        11.2,
+                        [play_r[0] + 4.0, play_r[1] + 6.0, play_r[2] - 8.0, 20.0],
+                        my3_accent(),
                         "Launching...",
                     );
                 } else {
-                    let play_label = if installed {
-                        "Play Minecraft 26.3"
-                    } else if self.error.is_some() {
-                        "Retry installation"
-                    } else {
-                        "Download Minecraft 26.3"
-                    };
-                    let prof_label = format!("Profile {} v", self.catalog.config.profile + 1);
-                    let (lead_r, trail_r) = ui.m3_split_button(
-                        split_x,
-                        split_y,
-                        split_total_w,
-                        split_h,
-                        Some(Icon::Play),
-                        play_label,
-                        &prof_label,
-                        true,
+                    let pulse = if anim_on { (t * 2.5).sin() * 0.5 + 0.5 } else { 0.4 };
+                    let g1 = 3.0 + pulse * 2.4;
+                    let g2 = 6.0 + pulse * 3.8;
+                    ui.rounded(
+                        play_r[0] - g2,
+                        play_r[1] - g2 * 0.7,
+                        play_r[2] + g2 * 2.0,
+                        play_r[3] + g2 * 1.4,
+                        16.0,
+                        color::with_alpha(my3_accent(), 0.08 + 0.07 * pulse),
                     );
-                    self.targets.push((lead_r, Action::Play));
-                    self.targets.push((trail_r, Action::Profile));
+                    ui.rounded(
+                        play_r[0] - g1,
+                        play_r[1] - g1 * 0.7,
+                        play_r[2] + g1 * 2.0,
+                        play_r[3] + g1 * 1.4,
+                        14.0,
+                        color::with_alpha(my3_accent(), 0.16 + 0.10 * pulse),
+                    );
+                    ui.rounded(play_r[0], play_r[1], play_r[2], play_r[3], 12.0, my3_accent());
+                    if anim_on {
+                        let phase = (t * 0.30) % 1.0;
+                        if phase < 0.38 {
+                            let sx = play_r[0] - 26.0 + (phase / 0.38) * (play_r[2] + 52.0);
+                            let x0 = sx.max(play_r[0] + 2.0);
+                            let sw = (20.0f32).min((play_r[0] + play_r[2] - x0 - 2.0).max(0.0));
+                            if sw > 1.0 {
+                                ui.fill(x0, play_r[1] + 2.0, sw, play_r[3] - 4.0, color::hex(0xFFFFFF, 38));
+                            }
+                        }
+                    }
+                    let play_lbl = if installed {
+                        "Play"
+                    } else if self.error.is_some() {
+                        "Retry"
+                    } else {
+                        "Download"
+                    };
+                    let lbl_w = ui.measure(Face::SemiBold, 14.0, play_lbl);
+                    let cx0 = play_r[0] + (play_r[2] - (15.0 + 7.0 + lbl_w)) * 0.5;
+                    ui.icon(Icon::Play, cx0, play_r[1] + (play_r[3] - 15.0) * 0.5, 15.0, my3_on_accent());
+                    ui.text(Face::SemiBold, 14.0, cx0 + 21.0, play_r[1] + (play_r[3] - 19.0) * 0.5, my3_on_accent(), play_lbl);
+                    push_clipped_target(&mut self.targets, play_r, Action::Play, view_top, view_bottom);
                 }
 
-                let hero_text_max = if narrow_play {
-                    (content_w - 88.0).max(80.0)
-                } else {
-                    (split_x - (content_x + 74.0) - 12.0).max(96.0)
-                };
-                let hero_title = ui.fit_text(
-                    Face::SemiBold,
-                    20.5,
-                    if installed {
-                        "Ready to play"
-                    } else if compact {
-                        "Your Java worlds"
-                    } else {
-                        "Your Java worlds, on Android"
-                    },
-                    hero_text_max,
-                );
-                ui.text(
-                    Face::SemiBold,
-                    20.5,
-                    content_x + 74.0,
-                    card_y + 12.0,
-                    my3_text(),
-                    &hero_title,
-                );
-                let hero_sub = ui.fit_text(
-                    Face::Regular,
-                    12.5,
-                    &format!(
-                        "Minecraft 26.3 • Profile {} • {}",
-                        self.catalog.config.profile + 1,
-                        self.catalog.config.renderer.label()
-                    ),
-                    hero_text_max,
-                );
-                ui.text(
-                    Face::Regular,
-                    12.5,
-                    content_x + 74.0,
-                    card_y + 38.0,
-                    my3_muted(),
-                    &hero_sub,
-                );
+                ui.rounded(gear_r[0], gear_r[1], gear_r[2], gear_r[3], 11.0, my3_surface_high());
+                ui.stroke_rounded(gear_r[0], gear_r[1], gear_r[2], gear_r[3], 11.0, 1.0, my3_border());
+                ui.icon(Icon::Sliders, gear_r[0] + 12.0, gear_r[1] + 12.0, 18.0, my3_text());
+                push_clipped_target(&mut self.targets, gear_r, Action::Profile, view_top, view_bottom);
 
-                // Interactive Active Configuration Chips (Renderer Mode, FPS Mode, Control System)
-                let chip_y = card_y + hero_h - 36.0;
-                let renderer_tag = format!("Renderer: {}", self.catalog.config.renderer.label());
-                let fps_tag = if self.catalog.config.battery_perf_mode {
-                    "FPS: 60 Hz Battery".to_owned()
-                } else if self.catalog.config.max_fps_mode {
-                    "FPS: Max Uncapped (260)".to_owned()
+                let info_x = content_x + 80.0;
+                let info_w = (play_r[0] - info_x - 10.0).max(60.0);
+                ui.text_clipped(Face::SemiBold, 18.5, info_x, cur_y + 18.0, info_w, my3_text(), &active_inst.name);
+                let meta = format!(
+                    "{} • MC {} • {} mod{}",
+                    active_inst.loader.label(),
+                    active_inst.version,
+                    active_mods,
+                    if active_mods == 1 { "" } else { "s" }
+                );
+                ui.text_clipped(Face::Regular, 11.4, info_x, cur_y + 46.0, info_w, my3_muted(), &meta);
+
+                let (add_x, add_y, add_w, add_h) = if wide_home {
+                    (content_x + qp_w + gap, cur_y, content_w - qp_w - gap, qp_h)
                 } else {
-                    "FPS: 120 Hz Balanced".to_owned()
+                    (content_x, cur_y + qp_h + gap, content_w, 66.0)
                 };
-                let ctrl_tag = format!(
-                    "Controls: {} ({})",
+                ui.rounded(add_x, add_y, add_w, add_h, 16.0, color::with_alpha(my3_card_bg(), 0.90));
+                ui.dashed_rounded(add_x, add_y, add_w, add_h, 16.0, 7.0, 5.0, 1.2, my3_border());
+                ui.icon(Icon::Plus, add_x + add_w * 0.5 - 10.0, add_y + add_h * 0.5 - 20.0, 20.0, my3_text());
+                ui.centered_fit(
+                    Face::Medium,
+                    12.0,
+                    [add_x + 8.0, add_y + add_h * 0.5 + 4.0, add_w - 16.0, 20.0],
+                    my3_muted(),
+                    "Add Instance",
+                );
+                push_clipped_target(&mut self.targets, [add_x, add_y, add_w, add_h], Action::OpenNewInstanceModal, view_top, view_bottom);
+
+                cur_y = if wide_home { cur_y + qp_h + gap } else { add_y + add_h + gap };
+
+                // ---- 3. Recently Played + Real 3D Skin Preview ----
+                ui.icon(Icon::Clock, content_x, cur_y + 1.0, 16.0, my3_accent());
+                ui.text(Face::SemiBold, 14.0, content_x + 22.0, cur_y, my3_text(), "Recently Played");
+                let mgr_r = [content_x + content_w - 76.0, cur_y, 76.0, 20.0];
+                ui.centered_fit(Face::Medium, 11.0, mgr_r, my3_accent(), "Manage ->");
+                push_clipped_target(
+                    &mut self.targets,
+                    mgr_r,
+                    Action::OpenVersionsTab(crate::catalog::InstalledSubTab::Instances),
+                    view_top,
+                    view_bottom,
+                );
+                cur_y += 24.0;
+
+                let rec_w = if wide_home { ((content_w - gap) * 0.72).floor() } else { content_w };
+                let shown_rec = recent_insts.len().min(if rec_w >= 460.0 { 3 } else { 2 }).max(1);
+                let r_gap = 10.0;
+                let rc_w = ((rec_w - r_gap * (shown_rec.saturating_sub(1) as f32)) / shown_rec as f32).max(96.0);
+                for (ri, inst) in recent_insts.iter().take(shown_rec).enumerate() {
+                    let rx = content_x + ri as f32 * (rc_w + r_gap);
+                    let rr = [rx, cur_y, rc_w, recent_h];
+                    let is_act = inst.id == self.catalog.config.profile;
+                    ui.rounded(rr[0], rr[1], rr[2], rr[3], 14.0, if is_act { my3_nav_active() } else { my3_surface() });
+                    ui.stroke_rounded(
+                        rr[0],
+                        rr[1],
+                        rr[2],
+                        rr[3],
+                        14.0,
+                        1.0,
+                        if is_act { color::with_alpha(my3_accent(), 0.72) } else { my3_border() },
+                    );
+                    ui.rounded(rr[0] + 12.0, rr[1] + 14.0, 8.0, 8.0, 4.0, if is_act { my3_accent() } else { my3_muted() });
+                    ui.text_clipped(Face::SemiBold, 12.5, rr[0] + 26.0, rr[1] + 10.5, rr[2] - 38.0, my3_text(), &inst.name);
+                    let tag = format!("MC {} • {}", inst.version, inst.loader.short());
+                    ui.text_clipped(Face::Regular, 10.5, rr[0] + 12.0, rr[1] + 34.0, rr[2] - 24.0, my3_muted(), &tag);
+                    let st = if is_act {
+                        "Active instance"
+                    } else if inst.last_played > 0 {
+                        "Tap to switch"
+                    } else {
+                        "Not played yet"
+                    };
+                    ui.text_clipped(Face::Medium, 10.0, rr[0] + 12.0, rr[1] + 55.0, rr[2] - 24.0, if is_act { my3_accent() } else { my3_muted() }, st);
+                    push_clipped_target(&mut self.targets, rr, Action::ChooseProfile(inst.id), view_top, view_bottom);
+                }
+
+                let (sk_x, sk_y, sk_w, sk_h) = if wide_home {
+                    (content_x + rec_w + gap, cur_y, content_w - rec_w - gap, recent_h)
+                } else {
+                    (content_x, cur_y + recent_h + gap, content_w, 92.0)
+                };
+                ui.m3_tonal_card(sk_x, sk_y, sk_w, sk_h, 14.0, true);
+                let model_w = (sk_h - 14.0).clamp(46.0, 62.0);
+                ui.rounded(sk_x + 10.0, sk_y + 7.0, model_w, sk_h - 14.0, 10.0, my3_card_bg());
+                self.wardrobe.draw_mini_preview(&mut ui, sk_x + 10.0, sk_y + 7.0, model_w, sk_h - 14.0);
+                let stx = sk_x + model_w + 18.0;
+                let stw = (sk_w - model_w - 28.0).max(50.0);
+                ui.text_clipped(Face::SemiBold, 12.2, stx, sk_y + 15.0, stw, my3_text(), &account_name);
+                ui.text_clipped(Face::Regular, 10.2, stx, sk_y + 34.0, stw, my3_muted(), "3D Skin Preview");
+                ui.text_clipped(Face::Medium, 10.6, stx, sk_y + sk_h - 27.0, stw, my3_accent(), "Customize ->");
+                push_clipped_target(&mut self.targets, [sk_x, sk_y, sk_w, sk_h], Action::Page(Page::Skins), view_top, view_bottom);
+
+                cur_y = if wide_home { cur_y + recent_h + gap } else { sk_y + sk_h + gap };
+
+                // ---- 4. Featured Modpacks & Collections (100% real flows) ----
+                ui.icon(Icon::Trophy, content_x, cur_y + 1.0, 16.0, my3_accent());
+                ui.text(Face::SemiBold, 14.0, content_x + 22.0, cur_y, my3_text(), "Featured Modpacks");
+                let port_r = [content_x + content_w - 102.0, cur_y, 102.0, 20.0];
+                ui.centered_fit(Face::Medium, 11.0, port_r, my3_accent(), "Port .mrpack ->");
+                push_clipped_target(
+                    &mut self.targets,
+                    port_r,
+                    Action::OpenCompilerPreset(crate::catalog::CompilerMode::Modpack, ""),
+                    view_top,
+                    view_bottom,
+                );
+                cur_y += 24.0;
+
+                let featured: [(&str, &str, artwork::Art, Action); 5] = [
+                    (
+                        "Fabulously Opt.",
+                        "Performance • Port",
+                        artwork::Art::CardPerformance,
+                        Action::OpenCompilerPreset(crate::catalog::CompilerMode::Modpack, "fabulously-optimized"),
+                    ),
+                    (
+                        "Better MC",
+                        "Adventure • Port",
+                        artwork::Art::CardAdventure,
+                        Action::OpenCompilerPreset(crate::catalog::CompilerMode::Modpack, "better-mc-fabric"),
+                    ),
+                    (
+                        "Shader Packs",
+                        "Visuals • 10+ Packs",
+                        artwork::Art::CardShaders,
+                        Action::Page(Page::Shaders),
+                    ),
+                    (
+                        "Hardcore & JARs",
+                        "Import .jar / .mrpack",
+                        artwork::Art::CardHardcore,
+                        Action::OpenCompilerPreset(crate::catalog::CompilerMode::JarMod, ""),
+                    ),
+                    (
+                        "Essential Mods",
+                        "60 Built-in .hmod",
+                        artwork::Art::CardSurvival,
+                        Action::Page(Page::Mods),
+                    ),
+                ];
+                let f_gap = 10.0;
+                let fc_w = ((content_w - f_gap * (feat_cols as f32 - 1.0)) / feat_cols as f32).max(96.0);
+                let img_h = (feat_card_h * 0.62).floor();
+                for (fi, (ft, fsub, fart, fact)) in featured.into_iter().enumerate() {
+                    let col = fi % feat_cols;
+                    let row = fi / feat_cols;
+                    let fx = content_x + col as f32 * (fc_w + f_gap);
+                    let fy = cur_y + row as f32 * (feat_card_h + 10.0);
+                    if fy + feat_card_h < view_top - 4.0 || fy > view_bottom + 4.0 {
+                        continue;
+                    }
+                    ui.rounded(fx, fy, fc_w, feat_card_h, 14.0, my3_surface());
+                    if let Some(art) = fart.decode() {
+                        ui.banner_image(fart.key(), art.width, art.height, &art.rgba, fx, fy, fc_w, img_h, 12.0, true);
+                    }
+                    ui.fill_gradient(
+                        fx,
+                        fy + img_h - 18.0,
+                        fc_w,
+                        18.0,
+                        horizon_client::ui_theme::GradientDirection::Vertical,
+                        color::with_alpha(my3_surface(), 0.0),
+                        my3_surface(),
+                        None,
+                        4,
+                    );
+                    ui.stroke_rounded(fx, fy, fc_w, feat_card_h, 14.0, 1.0, my3_border());
+                    ui.text_clipped(Face::SemiBold, 11.6, fx + 10.0, fy + img_h + 5.0, fc_w - 20.0, my3_text(), ft);
+                    ui.text_clipped(Face::Regular, 10.0, fx + 10.0, fy + img_h + 22.0, fc_w - 20.0, my3_muted(), fsub);
+                    push_clipped_target(&mut self.targets, [fx, fy, fc_w, feat_card_h], fact, view_top, view_bottom);
+                }
+                cur_y += feat_rows as f32 * (feat_card_h + 10.0) + gap * 0.6;
+
+                // ---- 5. Compact Vortex Mod Engine & Quick Controls Strip ----
+                ui.m3_tonal_card(content_x, cur_y, content_w, engine_h, 14.0, false);
+                ui.rounded(content_x + 14.0, cur_y + 14.0, 32.0, 32.0, 9.0, my3_accent_soft());
+                ui.icon(Icon::Terminal, content_x + 22.0, cur_y + 22.0, 16.0, my3_accent());
+                ui.text_clipped(
+                    Face::SemiBold,
+                    12.8,
+                    content_x + 54.0,
+                    cur_y + 13.0,
+                    (content_w - 240.0).max(120.0),
+                    my3_text(),
+                    "Vortex Mod Engine",
+                );
+                let eng_sub = format!(
+                    "{active_mods} mods • {active_shaders} shaders • Controls: {} ({})",
                     touch_cfg.control_style.label(),
                     touch_cfg.preset_name
                 );
-                let mut chip_x = content_x + 16.0;
-                for (lbl, act, hi, ic) in [
-                    (renderer_tag.as_str(), Action::Renderer, true, Icon::Monitor),
-                    (
-                        fps_tag.as_str(),
-                        Action::ToggleMaxFpsMode,
-                        self.catalog.config.max_fps_mode,
-                        Icon::Play,
-                    ),
-                    (
-                        ctrl_tag.as_str(),
-                        Action::SettingsCat(SettingsCategory::Controls),
-                        false,
-                        Icon::Gamepad,
-                    ),
+                ui.text_clipped(
+                    Face::Regular,
+                    10.4,
+                    content_x + 54.0,
+                    cur_y + 31.0,
+                    (content_w - if compact { 70.0 } else { 320.0 }).max(120.0),
+                    my3_muted(),
+                    &eng_sub,
+                );
+                let by = if compact { cur_y + 56.0 } else { cur_y + 14.0 };
+                let mut bx = if compact { content_x + 14.0 } else { content_x + content_w - 306.0 };
+                for (lbl, bw, act, hi) in [
+                    ("Installed Mods", 104.0, Action::OpenVersionsTab(crate::catalog::InstalledSubTab::Library), false),
+                    ("Browse Mods", 98.0, Action::Page(Page::Mods), false),
+                    ("GitHub", 76.0, Action::Repository, false),
                 ] {
-                    let cw_chip = (ui.measure(Face::SemiBold, 11.2, lbl) + 36.0)
-                        .clamp(96.0, (content_w - 32.0) * 0.46);
-                    if chip_x + cw_chip > content_x + content_w - 12.0 {
+                    if bx + bw <= content_x + content_w - 10.0 {
+                        button_clipped(&mut ui, &mut self.targets, [bx, by, bw, 32.0], lbl, act, hi, view_top, view_bottom);
+                        bx += bw + 7.0;
+                    }
+                }
+                if COMMUNITY_DISCORD_URL.is_some() && bx + 82.0 <= content_x + content_w - 10.0 {
+                    button_clipped(&mut ui, &mut self.targets, [bx, by, 82.0, 32.0], "Discord", Action::Discord, true, view_top, view_bottom);
+                }
+                let fps_lbl = if self.catalog.config.battery_perf_mode {
+                    "FPS: 60 Hz Battery"
+                } else if self.catalog.config.max_fps_mode {
+                    "FPS: Max Uncapped"
+                } else {
+                    "FPS: 120 Hz"
+                };
+                let chip_y = cur_y + engine_h - 32.0;
+                let mut cx = content_x + 14.0;
+                for (cl, ca, chi, cic) in [
+                    (fps_lbl, Action::ToggleMaxFpsMode, self.catalog.config.max_fps_mode, Icon::Bolt),
+                    ("Custom Themes", Action::SettingsCat(SettingsCategory::Theme), false, Icon::Sliders),
+                    ("Check Updates", Action::CheckForUpdates, false, Icon::ArrowRight),
+                ] {
+                    let cw = (ui.measure(Face::Medium, 10.2, cl) + 30.0).min(148.0);
+                    if cx + cw > content_x + content_w - 12.0 {
                         break;
                     }
-                    let cr = [chip_x, chip_y, cw_chip, 28.0];
-                    self.targets.push((cr, act));
-                    ui.m3_filter_chip(cr, lbl, hi, Some(ic));
-                    chip_x += cw_chip + 8.0;
+                    let cr = [cx, chip_y, cw, 24.0];
+                    ui.m3_filter_chip(cr, cl, chi, Some(cic));
+                    push_clipped_target(&mut self.targets, cr, ca, view_top, view_bottom);
+                    cx += cw + 8.0;
                 }
+                let _ = "VORTEX LAUNCHER";
 
-                // 2. Jetpack Compose Material You 2-Column Bento Grid:
-                //    Left Bento Card: What's New in 26.3 + integrated Discord & GitHub tonal pills
-                //    Right Bento Card: Mod Loader & Compiler Engine live status + quick actions
-                let bento_gap = 10.0;
-                let has_two_cols = content_w >= 460.0;
-                let left_w = if has_two_cols {
-                    ((content_w - bento_gap) * 0.58).floor()
-                } else {
-                    content_w
-                };
-                let right_w = if has_two_cols {
-                    content_w - left_w - bento_gap
-                } else {
-                    0.0
-                };
-
-                ui.m3_tonal_card(content_x, bento_y, left_w, bento_h, 10.0, false);
-                ui.stroke_rounded(content_x, bento_y, left_w, bento_h, 10.0, 1.0, my3_border());
-                let ver_header = if let Some(ref info) = self.catalog.update_info {
-                    format!(
-                        "CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER v{} (DOWNLOADED)",
-                        info.version
-                    )
-                } else if installed {
-                    format!(
-                        "CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER v{} (DOWNLOADED)",
-                        crate::updater::CURRENT_VERSION
-                    )
-                } else {
-                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • VORTEX LAUNCHER".to_owned()
-                };
-                let fit_vh = ui.fit_text(Face::SemiBold, 10.8, &ver_header, left_w - 28.0);
-                ui.text(
-                    Face::SemiBold,
-                    10.8,
-                    content_x + 14.0,
-                    bento_y + 10.0,
-                    my3_accent(),
-                    &fit_vh,
-                );
-
-                let changelog_lines: Vec<String> = if let Some(ref info) = self.catalog.update_info
-                    && !info.changelog.trim().is_empty()
-                {
-                    info.changelog
-                        .lines()
-                        .map(str::trim)
-                        .filter(|l| !l.is_empty())
-                        .take(3)
-                        .map(|l| {
-                            if l.starts_with('•') || l.starts_with('-') || l.starts_with('*') {
-                                format!("• {}", l.trim_start_matches(['•', '-', '*', ' ']))
-                            } else {
-                                format!("• {l}")
-                            }
-                        })
-                        .collect()
-                } else if installed {
-                    vec![
-                        "• Uncapped Max FPS (260 FPS) with Vulkan non-blocking swapchain & 120Hz+ display".into(),
-                        "• Native horizon-port-pack compiler (.jar -> .hmod) & Modrinth auto-port".into(),
-                        "• Crisp Minecraft pixel typography, cyber cobalt UI & GoyControl snap-grid".into(),
-                    ]
-                } else {
-                    vec![
-                        "• Downloads official Minecraft 26.3 assets directly from Mojang with 6-step verification".into(),
-                        "• Hardware Vulkan GPU batching, Vulkan compatibility & experimental OpenGL ES rendering".into(),
-                        "• Full MCPE & GoyControl touch studio with file manager import/export & Microsoft sign-in".into(),
-                    ]
-                };
-                let max_lines = ((bento_h - 64.0) / 18.0).floor().clamp(1.0, 3.0) as usize;
-                for (index, line) in changelog_lines.iter().take(max_lines).enumerate() {
-                    let fitted =
-                        ui.fit_text(Face::Regular, 11.8, line, (left_w - 28.0).max(80.0));
-                    ui.text(
-                        Face::Regular,
-                        11.8,
-                        content_x + 14.0,
-                        bento_y + 29.0 + index as f32 * 18.0,
-                        my3_text(),
-                        &fitted,
-                    );
-                }
-
-                // Single integrated Community Tonal Pill Row inside Left Bento Card (no duplicate Discord!)
-                let comm_y = bento_y + bento_h - 42.0;
-                let gh_x = if COMMUNITY_DISCORD_URL.is_some() {
-                    button(
-                        &mut ui,
-                        &mut self.targets,
-                        [content_x + 14.0, comm_y, 98.0, 34.0],
-                        "Discord",
-                        Action::Discord,
-                        false,
-                    );
-                    content_x + 118.0
-                } else {
-                    content_x + 14.0
-                };
-                button(
-                    &mut ui,
-                    &mut self.targets,
-                    [gh_x, comm_y, 98.0, 34.0],
-                    "GitHub",
-                    Action::Repository,
-                    false,
-                );
-
-                // Right Bento Card: Mod Loader & Native Compiler Telemetry
-                if has_two_cols && right_w > 140.0 {
-                    let rx = content_x + left_w + bento_gap;
-                    ui.m3_tonal_card(rx, bento_y, right_w, bento_h, 10.0, false);
-                    ui.stroke_rounded(rx, bento_y, right_w, bento_h, 10.0, 1.0, my3_border());
-                    ui.rounded(rx + 14.0, bento_y + 10.0, 28.0, 28.0, 8.0, my3_accent_soft());
-                    ui.icon(Icon::Terminal, rx + 20.0, bento_y + 16.0, 16.0, my3_accent());
-                    let rt_hdr = ui.fit_text(
-                        Face::SemiBold,
-                        12.5,
-                        "Vortex Mod Engine",
-                        right_w - 54.0,
-                    );
-                    ui.text(Face::SemiBold, 12.5, rx + 48.0, bento_y + 10.0, my3_text(), &rt_hdr);
-                    let rt_sub = ui.fit_text(
-                        Face::Regular,
-                        10.5,
-                        "Built-in .hmod Mods • In-Process Engine",
-                        right_w - 54.0,
-                    );
-                    ui.text(Face::Regular, 10.5, rx + 48.0, bento_y + 25.0, my3_accent(), &rt_sub);
-
-                    let active_mods = self
-                        .catalog
-                        .local
-                        .iter()
-                        .filter(|i| {
-                            i.kind == horizon_client::content_files::Kind::Mods && i.enabled
-                        })
-                        .count()
-                        + self.catalog.bundled_enabled.len();
-                    let active_shaders = self
-                        .catalog
-                        .local
-                        .iter()
-                        .filter(|i| {
-                            i.kind == horizon_client::content_files::Kind::Shaders && i.enabled
-                        })
-                        .count();
-                    let stat1 = ui.fit_text(
-                        Face::Medium,
-                        11.2,
-                        &format!("• Active Profile Mods: {active_mods} enabled (.hmod)"),
-                        right_w - 28.0,
-                    );
-                    let stat2 = ui.fit_text(
-                        Face::Medium,
-                        11.2,
-                        &format!(
-                            "• Shaders: {} active • 60 Built-in Mods Ready",
-                            active_shaders
-                        ),
-                        right_w - 28.0,
-                    );
-                    ui.text(Face::Medium, 11.2, rx + 14.0, bento_y + 45.0, my3_text(), &stat1);
-                    if bento_h >= 118.0 {
-                        ui.text(
-                            Face::Medium,
-                            11.2,
-                            rx + 14.0,
-                            bento_y + 63.0,
-                            my3_muted(),
-                            &stat2,
-                        );
-                    }
-
-                    let act_y = bento_y + bento_h - 42.0;
-                    let act_w = ((right_w - 34.0) * 0.5).max(58.0);
-                    button(
-                        &mut ui,
-                        &mut self.targets,
-                        [rx + 14.0, act_y, act_w, 34.0],
-                        "Installed Mods",
-                        Action::Page(Page::Installed),
-                        true,
-                    );
-                    button(
-                        &mut ui,
-                        &mut self.targets,
-                        [rx + 20.0 + act_w, act_y, act_w, 34.0],
-                        "Browse Mods",
-                        Action::Page(Page::Mods),
-                        false,
-                    );
-                }
+                ui.set_clip(None);
             }
         } else if page == Page::Music {
             let mut my = 62.0 + slide_y;
@@ -2181,7 +2401,7 @@ impl Launcher {
             );
             my += header_h + 10.0;
 
-            // Now Playing frosted Zalith card
+            // Now Playing matte card
             let np_h = 114.0;
             ui.m3_tonal_card(content_x, my, content_w, np_h, 12.0, true);
             // Animated equalizer artwork badge
@@ -2301,7 +2521,7 @@ impl Launcher {
 
             // Scrollable Local Playlist
             let list_top = my;
-            let list_bottom = (h - 24.0).max(list_top + 40.0);
+            let list_bottom = (page_h - 20.0).max(list_top + 40.0);
             let view_h = list_bottom - list_top;
             let row_h = 40.0;
             let gap = 6.0;
@@ -2363,14 +2583,16 @@ impl Launcher {
                 }
             }
         } else if page == Page::Skins {
+            ui.h = page_h;
             self.wardrobe.draw(
                 &mut ui,
                 &mut self.targets,
                 self.catalog.scroll,
                 content_x,
                 content_w,
-                62.0 + slide_y,
+                64.0 + slide_y,
             );
+            ui.h = h;
             self.list_view = Some(self.wardrobe.view);
             self.catalog.scroll = self.catalog.scroll.min(self.wardrobe.view[2]);
         } else if page.is_catalog() {
@@ -2389,6 +2611,15 @@ impl Launcher {
                     "Resource Packs"
                 },
             );
+            if page == Page::Packs {
+                let sw = if compact { 82.0 } else { 110.0 };
+                let gx = content_x + content_w - sw * 2.0 - 3.0;
+                let r0 = [gx, header_y - 2.0, sw, 30.0];
+                let r1 = [gx + sw + 3.0, header_y - 2.0, sw, 30.0];
+                ui.m3_connected_segment(r0, 0, 2, "Packs", true, Some(Icon::Packs));
+                ui.m3_connected_segment(r1, 1, 2, "Shaders", false, Some(Icon::Shaders));
+                self.targets.push((r1, Action::Page(Page::Shaders)));
+            }
             if page == Page::Shaders {
                 use crate::shader_catalog::Origin;
                 let seg_w = 104.0;
@@ -2546,7 +2777,7 @@ impl Launcher {
             let row_h = 82.0;
             let row_count = page_bundled.len() + page_catalog_rows.len();
             let top = 184.0 + slide_y;
-            let bottom = h - 50.0;
+            let bottom = page_h - 50.0;
             self.catalog.scroll = self
                 .catalog
                 .scroll
@@ -2795,7 +3026,7 @@ impl Launcher {
             }
 
             ui.set_clip(None);
-            let pager_y = h - 46.0;
+            let pager_y = page_h - 46.0;
             let has_prev = self.catalog.offset >= crate::catalog::CATALOG_PAGE_SIZE;
             let has_next = if is_horizon_paged {
                 self.catalog.offset + crate::catalog::CATALOG_PAGE_SIZE < total_horizon_items
@@ -2846,12 +3077,12 @@ impl Launcher {
                 &fitted_page_info,
             );
         } else if page == Page::Compiler {
-            self.draw_compiler_page(&mut ui, content_x, content_w, h, compact, slide_y);
+            self.draw_compiler_page(&mut ui, content_x, content_w, page_h, compact, slide_y);
         } else if page == Page::Installed {
-            self.draw_installed(&mut ui, content_x, content_w, h, compact, slide_y);
+            self.draw_installed(&mut ui, content_x, content_w, page_h, compact, slide_y);
         } else {
             self.draw_settings_page(
-                &mut ui, content_x, content_w, h, compact, slide_y, ime_top_dp,
+                &mut ui, content_x, content_w, page_h, compact, slide_y, ime_top_dp,
             );
         }
 
@@ -2870,7 +3101,7 @@ impl Launcher {
                 };
                 ui.m3_snackbar_toast(
                     content_x,
-                    h - 38.0,
+                    page_h - 38.0,
                     max_snack_w,
                     status,
                     self.error.is_some(),
@@ -2881,7 +3112,7 @@ impl Launcher {
                 button(
                     &mut ui,
                     &mut self.targets,
-                    [w - 118.0, h - 38.0, 92.0, 28.0],
+                    [w - 118.0, page_h - 38.0, 92.0, 28.0],
                     "GitHub",
                     Action::Repository,
                     false,
@@ -2890,7 +3121,7 @@ impl Launcher {
                     button(
                         &mut ui,
                         &mut self.targets,
-                        [w - 222.0, h - 38.0, 96.0, 28.0],
+                        [w - 222.0, page_h - 38.0, 96.0, 28.0],
                         "Discord",
                         Action::Discord,
                         false,
@@ -2900,6 +3131,31 @@ impl Launcher {
         }
 
         ui.set_stagger_transition(1.0, 0.0, 0.0);
+        // Portrait Bottom Navigation Bar (w < 540)
+        if is_portrait {
+            let by = h - bottom_nav_h;
+            ui.fill(0.0, by, w, bottom_nav_h, active_th.sidebar_bg);
+            ui.fill(0.0, by, w, 1.0, color::with_alpha(my3_border(), 0.85));
+            let tw = w / Page::ALL.len() as f32;
+            for (i, p_item) in Page::ALL.iter().enumerate() {
+                let tx = i as f32 * tw;
+                let selected = selected_idx == Some(i);
+                if selected {
+                    let pw = (tw - 10.0).clamp(32.0, 54.0);
+                    ui.rounded(tx + (tw - pw) * 0.5, by + 6.0, pw, 26.0, 13.0, my3_accent());
+                }
+                ui.icon(page_icon(*p_item), tx + (tw - 16.0) * 0.5, by + 11.0, 16.0, if selected { my3_on_accent() } else { my3_muted() });
+                ui.centered_fit(
+                    if selected { Face::SemiBold } else { Face::Medium },
+                    9.2,
+                    [tx + 2.0, by + 35.0, tw - 4.0, 16.0],
+                    if selected { my3_accent() } else { my3_muted() },
+                    p_item.short_name(),
+                );
+                self.targets.push(([tx, by, tw, bottom_nav_h], Action::Page(*p_item)));
+            }
+        }
+
         // Material You 3 Project Detail Modal (Versions, Modrinth Description, Gallery Screenshots)
         if self.catalog.project_modal.is_some() {
             self.draw_project_modal(&mut ui, w, h);
@@ -3005,6 +3261,12 @@ impl Launcher {
                 Action::CancelReplaceDuplicatePreset,
                 false,
             );
+        }
+        if self.catalog.new_instance_open {
+            self.draw_new_instance_modal(&mut ui, w, h, ime_top_dp);
+        }
+        if self.catalog.news_modal_open {
+            self.draw_news_modal(&mut ui, w, h);
         }
         if self.diagnostics_modal_open {
             self.draw_diagnostics_summary_modal(&mut ui, w, h);
@@ -3423,6 +3685,123 @@ impl Launcher {
         ui.set_clip(None);
     }
 
+    fn draw_new_instance_modal(&mut self, ui: &mut Ui, w: f32, h: f32, ime_top_dp: Option<f32>) {
+        self.targets.clear();
+        self.list_targets.clear();
+        self.list_view = None;
+        let t = self.anim.modal_anim.clamp(0.25, 1.0);
+        ui.fill(0.0, 0.0, w, h, horizon_client::hud::rgba(0, 0, 0, (190.0 * t) as u8));
+        let mw = (w - 32.0).clamp(290.0, 460.0);
+        let mh = 278.0;
+        let avail_h = ime_top_dp.unwrap_or(h);
+        let mx = (w - mw) * 0.5;
+        let my = ((avail_h - mh) * 0.5).clamp(16.0, (h - mh - 16.0).max(16.0));
+        ui.m3_tonal_card(mx, my, mw, mh, 16.0, true);
+        ui.stroke_rounded(mx, my, mw, mh, 16.0, 1.2, color::with_alpha(my3_accent(), 0.55));
+        ui.icon(Icon::Cube, mx + 20.0, my + 20.0, 19.0, my3_accent());
+        ui.text(Face::SemiBold, 16.5, mx + 46.0, my + 18.0, my3_text(), "Create New Instance");
+        ui.text_clipped(
+            Face::Regular,
+            10.8,
+            mx + 20.0,
+            my + 44.0,
+            mw - 40.0,
+            my3_muted(),
+            "Each instance gets isolated worlds, mods, shaders, packs & touch controls.",
+        );
+        let name_r = ui.text_field(
+            mx + 20.0,
+            my + 68.0,
+            mw - 40.0,
+            40.0,
+            "",
+            &self.catalog.new_instance_name,
+            "Instance name (e.g. Survival, PvP, Modded)",
+            self.catalog.editing == Some("new_instance_name"),
+        );
+        self.targets.push((name_r, Action::Field("new_instance_name")));
+
+        ui.text(Face::SemiBold, 10.6, mx + 20.0, my + 118.0, my3_muted(), "MOD LOADER PROFILE (MC 26.3)");
+        let loaders = crate::catalog::InstanceLoader::ALL;
+        let lgap = 6.0;
+        let lw = ((mw - 40.0 - lgap * 3.0) / 4.0).max(54.0);
+        for (i, loader) in loaders.into_iter().enumerate() {
+            let lr = [mx + 20.0 + i as f32 * (lw + lgap), my + 138.0, lw, 34.0];
+            let active = self.catalog.new_instance_loader == loader;
+            ui.rounded(lr[0], lr[1], lr[2], lr[3], 9.0, if active { my3_accent() } else { my3_card_bg() });
+            ui.stroke_rounded(lr[0], lr[1], lr[2], lr[3], 9.0, 1.0, if active { my3_accent() } else { my3_border() });
+            ui.centered_fit(if active { Face::SemiBold } else { Face::Medium }, 10.6, lr, if active { my3_on_accent() } else { my3_text() }, loader.short());
+            self.targets.push((lr, Action::SetNewInstanceLoader(loader)));
+        }
+        ui.text_clipped(
+            Face::Regular,
+            9.8,
+            mx + 20.0,
+            my + 182.0,
+            mw - 40.0,
+            my3_muted(),
+            "Runs native Minecraft Java 26.3. Fabric/Forge .jar mods are ported via horizon-port-pack.",
+        );
+        let bw = (mw - 50.0) * 0.5;
+        button(ui, &mut self.targets, [mx + 20.0, my + mh - 54.0, bw, 38.0], "Cancel", Action::CloseNewInstanceModal, false);
+        button(ui, &mut self.targets, [mx + 30.0 + bw, my + mh - 54.0, bw, 38.0], "Create", Action::ConfirmCreateInstance, true);
+    }
+
+    fn draw_news_modal(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        self.targets.clear();
+        self.list_targets.clear();
+        self.list_view = None;
+        let t = self.anim.modal_anim.clamp(0.25, 1.0);
+        ui.fill(0.0, 0.0, w, h, horizon_client::hud::rgba(0, 0, 0, (190.0 * t) as u8));
+        let mw = (w - 32.0).clamp(300.0, 520.0);
+        let mh = (h - 48.0).clamp(240.0, 320.0);
+        let mx = (w - mw) * 0.5;
+        let my = (h - mh) * 0.5;
+        ui.m3_tonal_card(mx, my, mw, mh, 16.0, true);
+        ui.stroke_rounded(mx, my, mw, mh, 16.0, 1.2, color::with_alpha(my3_accent(), 0.55));
+        ui.icon(Icon::Megaphone, mx + 20.0, my + 18.0, 20.0, my3_accent());
+        ui.text(Face::SemiBold, 16.5, mx + 48.0, my + 16.5, my3_text(), "News & Changelog");
+        let hdr = format!(
+            "CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER v{}",
+            self.catalog
+                .update_info
+                .as_ref()
+                .map_or(crate::updater::CURRENT_VERSION, |i| i.version.as_str())
+        );
+        ui.text_clipped(Face::SemiBold, 10.2, mx + 20.0, my + 46.0, mw - 40.0, my3_accent(), &hdr);
+        let lines: Vec<String> = if let Some(ref info) = self.catalog.update_info
+            && !info.changelog.trim().is_empty()
+        {
+            info.changelog
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .take(6)
+                .map(|l| format!("• {}", l.trim_start_matches(['•', '-', '*', ' '])))
+                .collect()
+        } else {
+            vec![
+                "• Original Vortex Launcher dark gaming UI with neon-green accents & Geist typography.".into(),
+                "• Responsive landscape sidebar & portrait bottom bar for mobile usability.".into(),
+                "• Named isolated Instances (Versions) with Recently Played tracking & 3D Skin Preview.".into(),
+                "• Built-in Vortex Music player (local audio + Spotify background remote) & Mojo controls.".into(),
+                "• Native Minecraft Java 26.3 engine with Vulkan batching & horizon-port-pack (.jar/.mrpack).".into(),
+            ]
+        };
+        for (i, line) in lines.iter().enumerate() {
+            let ly = my + 70.0 + i as f32 * 24.0;
+            if ly + 20.0 > my + mh - 64.0 {
+                break;
+            }
+            ui.text_clipped(Face::Regular, 11.2, mx + 20.0, ly, mw - 40.0, my3_text(), line);
+        }
+        let bw = (mw - 60.0) / 3.0;
+        let by = my + mh - 52.0;
+        button(ui, &mut self.targets, [mx + 20.0, by, bw, 36.0], "Check Updates", Action::CheckForUpdates, false);
+        button(ui, &mut self.targets, [mx + 30.0 + bw, by, bw, 36.0], "GitHub", Action::Repository, false);
+        button(ui, &mut self.targets, [mx + 40.0 + bw * 2.0, by, bw, 36.0], "Close", Action::CloseNewsModal, true);
+    }
+
     fn draw_installed(
         &mut self,
         ui: &mut Ui,
@@ -3442,42 +3821,99 @@ impl Launcher {
             content_x,
             header_y + 2.0,
             my3_text(),
-            if self.catalog.installed_sub_tab == InstalledSubTab::Library {
-                "Content Library"
-            } else {
-                "Profile File Manager"
+            match self.catalog.installed_sub_tab {
+                InstalledSubTab::Instances => "Versions",
+                InstalledSubTab::Library => "Library",
+                InstalledSubTab::FileManager => "Files",
             },
         );
 
-        // Top right Material 2026 Connected Button Group (Library vs File Manager)
-        let tab_w = if compact { 106.0 } else { 128.0 };
-        let lib_rect = [
-            content_x + content_w - tab_w * 2.0 - 3.0,
-            header_y - 1.0,
-            tab_w,
-            32.0,
-        ];
-        let fm_rect = [content_x + content_w - tab_w, header_y - 1.0, tab_w, 32.0];
-        ui.m3_connected_segment(
-            lib_rect,
-            0,
-            2,
-            "Library",
-            self.catalog.installed_sub_tab == InstalledSubTab::Library,
-            Some(Icon::Installed),
-        );
-        self.targets
-            .push((lib_rect, Action::SetInstalledSubTab(InstalledSubTab::Library)));
-        ui.m3_connected_segment(
-            fm_rect,
-            1,
-            2,
-            "File Manager",
-            self.catalog.installed_sub_tab == InstalledSubTab::FileManager,
-            Some(Icon::Folder),
-        );
-        self.targets
-            .push((fm_rect, Action::SetInstalledSubTab(InstalledSubTab::FileManager)));
+        let tab_w = if compact { 76.0 } else { 108.0 };
+        let group_x = content_x + content_w - tab_w * 3.0 - 6.0;
+        let inst_rect = [group_x, header_y - 1.0, tab_w, 32.0];
+        let lib_rect = [group_x + tab_w + 3.0, header_y - 1.0, tab_w, 32.0];
+        let fm_rect = [group_x + (tab_w + 3.0) * 2.0, header_y - 1.0, tab_w, 32.0];
+        ui.m3_connected_segment(inst_rect, 0, 3, "Instances", self.catalog.installed_sub_tab == InstalledSubTab::Instances, Some(Icon::Cube));
+        self.targets.push((inst_rect, Action::SetInstalledSubTab(InstalledSubTab::Instances)));
+        ui.m3_connected_segment(lib_rect, 1, 3, "Library", self.catalog.installed_sub_tab == InstalledSubTab::Library, Some(Icon::Installed));
+        self.targets.push((lib_rect, Action::SetInstalledSubTab(InstalledSubTab::Library)));
+        ui.m3_connected_segment(fm_rect, 2, 3, if compact { "Files" } else { "File Manager" }, self.catalog.installed_sub_tab == InstalledSubTab::FileManager, Some(Icon::Folder));
+        self.targets.push((fm_rect, Action::SetInstalledSubTab(InstalledSubTab::FileManager)));
+
+        if self.catalog.installed_sub_tab == InstalledSubTab::Instances {
+            self.catalog.config.ensure_instances(&self.home);
+            let instances = self.catalog.config.instances.clone();
+            let top_y = 100.0 + slide_y;
+
+            let banner_h = if compact { 82.0 } else { 58.0 };
+            ui.m3_tonal_card(content_x, top_y, content_w, banner_h, 14.0, true);
+            ui.icon(Icon::Terminal, content_x + 14.0, top_y + 14.0, 18.0, my3_accent());
+            let txt_w = (content_w - if compact { 52.0 } else { 268.0 }).max(100.0);
+            ui.text_clipped(Face::SemiBold, 12.2, content_x + 38.0, top_y + 11.0, txt_w, my3_text(), "Native MC Java 26.3 • Fabric & Forge Mod Porting");
+            ui.text_clipped(Face::Regular, 10.1, content_x + 38.0, top_y + 29.0, txt_w, my3_muted(), "Instances run on the native 26.3 engine. Port Fabric/Forge .jar & .mrpack via Port Pack.");
+            let by = if compact { top_y + 46.0 } else { top_y + 13.0 };
+            let add_w = 114.0;
+            let port_w = 98.0;
+            let ax = if compact { content_x + 12.0 } else { content_x + content_w - add_w - 12.0 };
+            let px = if compact { ax + add_w + 8.0 } else { ax - port_w - 8.0 };
+            button(ui, &mut self.targets, [ax, by, add_w, 32.0], "+ New Instance", Action::OpenNewInstanceModal, true);
+            button(ui, &mut self.targets, [px, by, port_w, 32.0], "Port Pack", Action::OpenCompilerPreset(crate::catalog::CompilerMode::JarMod, ""), false);
+
+            let list_top = top_y + banner_h + 10.0;
+            let list_bottom = (h - 14.0).max(list_top + 60.0);
+            let row_h = 72.0;
+            let r_gap = 8.0;
+            let total_h = instances.len() as f32 * (row_h + r_gap);
+            let max_scroll = (total_h - (list_bottom - list_top)).max(0.0);
+            self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
+            self.list_view = Some([list_top, list_bottom, max_scroll]);
+            ui.set_clip(Some([content_x - 2.0, list_top, content_w + 4.0, list_bottom - list_top]));
+            for (i, inst) in instances.iter().enumerate() {
+                let iy = list_top + i as f32 * (row_h + r_gap) - self.catalog.scroll;
+                if iy + row_h < list_top || iy > list_bottom {
+                    continue;
+                }
+                let is_active = inst.id == self.catalog.config.profile;
+                ui.rounded(content_x, iy, content_w, row_h, 14.0, if is_active { my3_nav_active() } else { my3_surface() });
+                ui.stroke_rounded(content_x, iy, content_w, row_h, 14.0, 1.0, if is_active { color::with_alpha(my3_accent(), 0.75) } else { my3_border() });
+                ui.isometric_grass_block(content_x + 12.0, iy + 13.0, 46.0);
+                let mut right_x = content_x + content_w - 12.0;
+                if inst.id != 0 {
+                    let confirm = self.catalog.pending_delete_instance == Some(inst.id);
+                    let dw = if confirm { 72.0 } else { 36.0 };
+                    right_x -= dw;
+                    let dr = [right_x, iy + 20.0, dw, 32.0];
+                    if confirm {
+                        button_clipped(ui, &mut self.targets, dr, "Confirm?", Action::ConfirmDeleteInstance(inst.id), false, list_top, list_bottom);
+                    } else {
+                        ui.rounded(dr[0], dr[1], dr[2], dr[3], 9.0, my3_cancel_bg());
+                        ui.icon(Icon::Trash, dr[0] + 10.0, dr[1] + 8.0, 16.0, my3_text());
+                        push_clipped_target(&mut self.targets, dr, Action::RequestDeleteInstance(inst.id), list_top, list_bottom);
+                    }
+                    right_x -= 7.0;
+                }
+                let pw = 68.0;
+                right_x -= pw;
+                button_clipped(ui, &mut self.targets, [right_x, iy + 20.0, pw, 32.0], "Play", Action::PlayInstance(inst.id), is_active, list_top, list_bottom);
+                right_x -= 7.0;
+                let sw = 62.0;
+                right_x -= sw;
+                button_clipped(ui, &mut self.targets, [right_x, iy + 20.0, sw, 32.0], if is_active { "Active" } else { "Select" }, Action::ChooseProfile(inst.id), false, list_top, list_bottom);
+
+                let ix = content_x + 68.0;
+                let iw = (right_x - ix - 8.0).max(50.0);
+                ui.text_clipped(Face::SemiBold, 13.8, ix, iy + 15.0, iw, my3_text(), &inst.name);
+                let sub = format!(
+                    "MC {} • {} • {}",
+                    inst.version,
+                    inst.loader.short(),
+                    if inst.id == 0 { "Default".to_owned() } else { format!("profile-{}", inst.id) }
+                );
+                ui.text_clipped(Face::Regular, 10.6, ix, iy + 39.0, iw, my3_muted(), &sub);
+            }
+            ui.set_clip(None);
+            return;
+        }
 
         if self.catalog.installed_sub_tab == InstalledSubTab::Library {
             // Row 1: Search filter input + Sort selector + Quick Import CTA
@@ -7396,6 +7832,7 @@ impl Launcher {
                 events.exit();
             }
             Some(Action::SettingsCat(cat)) => {
+                self.catalog.page = Page::Settings;
                 self.catalog.settings_category = cat;
                 self.catalog.scroll = 0.0;
                 self.anim.trigger_page_transition();
@@ -8288,6 +8725,8 @@ impl Launcher {
                     "installed_search" => &self.catalog.installed_query,
                     "compiler_query" => &self.catalog.compiler_query,
                     "fm_rename" | "fm_new_folder" => &self.catalog.fm_input_text,
+                    "new_instance_name" => &self.catalog.new_instance_name,
+                    "global_search" => &self.catalog.global_search,
                     _ => &self.catalog.query,
                 };
                 crate::platform::show(initial);
@@ -8385,12 +8824,18 @@ impl Launcher {
                         .join(format!("profile-{profile}"))
                 })?;
                 self.catalog.config.profile = profile;
+                self.catalog.config.ensure_instances(&self.home);
                 self.catalog.config.save(&self.home)?;
                 self.catalog.refresh(&self.home);
+                self.catalog.pending_delete_instance = None;
                 self.chooser = None;
+                self.catalog.status = format!("Switched to instance '{}'.", self.catalog.config.active_instance().name);
             }
             Some(Action::Dismiss) => {
                 self.exit_confirmation = false;
+                self.catalog.new_instance_open = false;
+                self.catalog.news_modal_open = false;
+                self.catalog.pending_delete_instance = None;
                 self.chooser = None;
                 if self.session_worker.is_none() {
                     self.session_ready = false;
@@ -8486,7 +8931,7 @@ impl Launcher {
                     self.catalog.config.theme.background_mode =
                         horizon_client::ui_theme::BackgroundMode::Gradient;
                     self.catalog.config.theme.gradient_direction =
-                        horizon_client::ui_theme::GradientDirection::Vertical;
+                        horizon_client::ui_theme::GradientDirection::DiagonalDown;
                 }
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
@@ -8500,7 +8945,7 @@ impl Launcher {
                     && appearance == horizon_client::ui_theme::ThemeAppearance::Dark
                 {
                     self.catalog.config.theme.preset =
-                        horizon_client::ui_theme::ThemePreset::Zalith;
+                        horizon_client::ui_theme::ThemePreset::VortexNeon;
                 }
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
@@ -8615,7 +9060,7 @@ impl Launcher {
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = "Theme reset to Vortex default (Zalith Classic).".into();
+                self.catalog.status = "Theme reset to Vortex Neon.".into();
             }
             Some(Action::SkipIntro) => {
                 self.anim.intro_done = true;
@@ -8643,6 +9088,93 @@ impl Launcher {
                     _ => "Play/Pause",
                 };
                 self.music.media_key(code, lbl);
+            }
+            Some(Action::SetHeroSlide(idx)) => {
+                self.catalog.hero_slide = idx % 2;
+            }
+            Some(Action::OpenNewsModal) => {
+                self.catalog.news_modal_open = true;
+            }
+            Some(Action::CloseNewsModal) => {
+                self.catalog.news_modal_open = false;
+            }
+            Some(Action::OpenNewInstanceModal) => {
+                self.chooser = None;
+                self.catalog.new_instance_name.clear();
+                self.catalog.new_instance_loader = crate::catalog::InstanceLoader::VortexNative;
+                self.catalog.new_instance_open = true;
+                self.catalog.editing = Some("new_instance_name");
+                crate::platform::show(&self.catalog.new_instance_name);
+            }
+            Some(Action::CloseNewInstanceModal) => {
+                self.catalog.new_instance_open = false;
+                self.catalog.editing = None;
+                crate::platform::hide();
+            }
+            Some(Action::SetNewInstanceLoader(loader)) => {
+                self.catalog.new_instance_loader = loader;
+            }
+            Some(Action::ConfirmCreateInstance) => {
+                let name = self.catalog.new_instance_name.clone();
+                let loader = self.catalog.new_instance_loader;
+                match self.catalog.config.create_instance(&self.home, &name, loader) {
+                    Ok(_) => {
+                        let label = self.catalog.config.active_instance().name;
+                        self.catalog.new_instance_open = false;
+                        self.catalog.new_instance_name.clear();
+                        self.catalog.editing = None;
+                        crate::platform::hide();
+                        self.catalog.refresh(&self.home);
+                        self.catalog.status = format!("Created & selected instance '{label}'.");
+                    }
+                    Err(err) => self.catalog.status = err,
+                }
+            }
+            Some(Action::PlayInstance(id)) => {
+                let dir = crate::catalog::Config::instance_home(&self.home, id);
+                let _ = std::fs::create_dir_all(&dir);
+                self.catalog.config.profile = id;
+                self.catalog.config.ensure_instances(&self.home);
+                let _ = self.catalog.config.save(&self.home);
+                self.catalog.refresh(&self.home);
+                self.catalog.page = Page::Play;
+                self.action(events)?;
+            }
+            Some(Action::RequestDeleteInstance(id)) => {
+                self.catalog.pending_delete_instance = Some(id);
+            }
+            Some(Action::ConfirmDeleteInstance(id)) => {
+                self.catalog.pending_delete_instance = None;
+                match self.catalog.config.delete_instance(&self.home, id) {
+                    Ok(()) => {
+                        self.catalog.refresh(&self.home);
+                        self.catalog.status = "Instance deleted.".into();
+                    }
+                    Err(err) => self.catalog.status = err,
+                }
+            }
+            Some(Action::OpenCompilerPreset(mode, query)) => {
+                self.catalog.compiler_mode = mode;
+                self.catalog.compiler_query = query.to_owned();
+                self.catalog.page = Page::Compiler;
+                self.catalog.scroll = 0.0;
+                self.catalog.editing = None;
+                crate::platform::hide();
+                if !query.is_empty() {
+                    self.catalog.status = format!("Ready to port '{query}' — tap Port & Compile.");
+                }
+            }
+            Some(Action::OpenVersionsTab(tab)) => {
+                self.catalog.page = Page::Installed;
+                self.catalog.installed_sub_tab = tab;
+                self.catalog.scroll = 0.0;
+                self.catalog.editing = None;
+                crate::platform::hide();
+                if tab == crate::catalog::InstalledSubTab::FileManager {
+                    self.catalog.refresh_fm(&self.home);
+                } else {
+                    self.catalog.refresh(&self.home);
+                }
             }
             Some(Action::SetInstalledSubTab(tab)) => {
                 self.catalog.installed_sub_tab = tab;

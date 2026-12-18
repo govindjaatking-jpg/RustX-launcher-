@@ -9,6 +9,8 @@ mod gesture;
 mod login;
 #[path = "launcher_pages.rs"]
 mod pages;
+#[path = "artwork.rs"]
+mod artwork;
 #[path = "music.rs"]
 mod music;
 #[path = "wardrobe.rs"]
@@ -464,7 +466,12 @@ impl Launcher {
             self.anim.intro_done = true;
             return;
         }
-        if self.diagnostics_modal_open {
+        if self.catalog.new_instance_open {
+            self.catalog.new_instance_open = false;
+            self.catalog.editing = None;
+        } else if self.catalog.news_modal_open {
+            self.catalog.news_modal_open = false;
+        } else if self.diagnostics_modal_open {
             self.diagnostics_modal_open = false;
         } else if self.exit_confirmation {
             self.exit_confirmation = false;
@@ -532,7 +539,9 @@ impl Launcher {
             if !self.launching {
                 self.launching = true;
                 self.error = None;
-                self.catalog.status = "Launching Minecraft 26.3...".into();
+                self.catalog.config.touch_active_instance_played(&self.home);
+                let active_name = self.catalog.config.active_instance().name;
+                self.catalog.status = format!("Launching {active_name} (Minecraft 26.3)...");
                 let game_home = self.catalog.config.game_home(&self.home);
                 if !self.session_ready && crate::account::Accounts::load().selected().is_some() {
                     let id = self.catalog.config.microsoft_client_id.clone();
