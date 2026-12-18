@@ -871,7 +871,8 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
         self.assertIn("release_launcher_caches", ui_theme_rs)
         self.assertIn("RUSTX LAUNCHER", launcher_pages)
-        self.assertIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
+        self.assertNotIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
+        self.assertIn("COMMUNITY_DISCORD_URL", launcher_pages)
 
     def test_realtime_hmod_runtime_shader_fps_gles_mouse_and_button_shapes(self):
         # 1. native_hooks.rs must satisfy hook_points_stay_hookable (no #[cfg] or ! before #[cfg(test)])

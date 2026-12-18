@@ -81,7 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val HORIZON_DISCORD_URL = "https://discord.gg/CjyWBu2mC7"
+private const val HORIZON_DISCORD_URL = ""
 private const val HORIZON_GITHUB_URL = "https://github.com/GoyDevv/Horizon-Android"
 
 private val PixelCardShape = RoundedCornerShape(8.dp)
@@ -385,20 +385,22 @@ fun HorizonArchiveMigrationNoticeCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Button(
-                onClick = onJoinDiscord,
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = PixelButtonShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    text = "Join Discord",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+            if (HORIZON_DISCORD_URL.isNotEmpty()) {
+                Button(
+                    onClick = onJoinDiscord,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    shape = PixelButtonShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = "Join Discord",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
     }
@@ -551,7 +553,7 @@ fun HorizonComposeLauncherApp(
                             onOpenControlEditor = onOpenControlEditor,
                             onOpenCompiler = { currentPage = HorizonDestination.Compiler },
                             onOpenMods = { currentPage = HorizonDestination.Mods },
-                            onJoinDiscord = { openLink(HORIZON_DISCORD_URL) },
+                            onJoinDiscord = { if (HORIZON_DISCORD_URL.isNotEmpty()) openLink(HORIZON_DISCORD_URL) },
                             onOpenGitHub = { openLink(HORIZON_GITHUB_URL) },
                         )
                         HorizonDestination.Compiler -> HorizonCompilerWorkbench(
@@ -570,7 +572,7 @@ fun HorizonComposeLauncherApp(
                             onCycleFps = cycleFps,
                             onSelectProfile = cycleProfile,
                             onOpenControlEditor = onOpenControlEditor,
-                            onJoinDiscord = { openLink(HORIZON_DISCORD_URL) },
+                            onJoinDiscord = { if (HORIZON_DISCORD_URL.isNotEmpty()) openLink(HORIZON_DISCORD_URL) },
                         )
                         else -> HorizonCatalogPanel(
                             destination = page,
@@ -776,12 +778,14 @@ private fun HorizonPlayDashboard(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = onJoinDiscord,
-                            modifier = Modifier.heightIn(min = 44.dp),
-                            shape = PixelButtonShape,
-                        ) {
-                            Text("Join Discord", style = MaterialTheme.typography.labelLarge)
+                        if (HORIZON_DISCORD_URL.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = onJoinDiscord,
+                                modifier = Modifier.heightIn(min = 44.dp),
+                                shape = PixelButtonShape,
+                            ) {
+                                Text("Join Discord", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                         FilledTonalButton(
                             onClick = onOpenGitHub,

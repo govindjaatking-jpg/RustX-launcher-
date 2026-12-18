@@ -104,6 +104,8 @@ pub struct Config {
     #[serde(default)]
     pub max_fps_unlocked_v3: bool,
     #[serde(default)]
+    pub zalith_theme_v1: bool,
+    #[serde(default)]
     pub theme: horizon_client::ui_theme::LauncherThemeConfig,
 }
 
@@ -145,6 +147,7 @@ impl Default for Config {
             preset_edit_mode: String::new(),
             max_fps_unlocked_v2: true,
             max_fps_unlocked_v3: true,
+            zalith_theme_v1: true,
             theme: horizon_client::ui_theme::LauncherThemeConfig::default(),
         }
     }
@@ -227,14 +230,16 @@ impl Config {
             config.apply_experimental_to_game(home);
             let _ = config.save(home);
         }
-        // Upgrade untouched earlier Cyber Cobalt (#08111F) defaults once to the Volt Cobalt palette.
-        if config.theme.preset == horizon_client::ui_theme::ThemePreset::CyberCyan
-            && config.theme.custom_bg_hex.eq_ignore_ascii_case("#08111F")
-        {
-            config
-                .theme
-                .apply_preset(horizon_client::ui_theme::ThemePreset::CyberCyan);
-            config.theme.background_mode = horizon_client::ui_theme::BackgroundMode::Gradient;
+        // One-time migration to the ZalithLauncher default theme (leaves all user settings
+        // and any future manual theme choice untouched).
+        if !config.zalith_theme_v1 {
+            config.zalith_theme_v1 = true;
+            if config.theme.preset != horizon_client::ui_theme::ThemePreset::Custom {
+                config
+                    .theme
+                    .apply_preset(horizon_client::ui_theme::ThemePreset::Zalith);
+                config.theme.background_mode = horizon_client::ui_theme::BackgroundMode::Gradient;
+            }
             let _ = config.save(home);
         }
         config.name = truncate_player_name(&config.name);

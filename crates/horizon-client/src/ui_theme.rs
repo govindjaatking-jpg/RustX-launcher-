@@ -1174,10 +1174,10 @@ impl<'a> Ui<'a> {
         }
         let rel_y = (y - self.stagger_origin[1]).max(0.0);
         let rel_x = (x - self.stagger_origin[0]).max(0.0);
-        let delay = ((rel_y / 520.0) * 0.34 + (rel_x / 920.0) * 0.10).clamp(0.0, 0.42);
+        let delay = ((rel_y / 500.0) * 0.36 + (rel_x / 920.0) * 0.12).clamp(0.0, 0.45);
         let local_t = ((self.page_anim - delay) / (1.0 - delay).max(0.25)).clamp(0.0, 1.0);
-        let dy = (1.0 - motion::spring_expressive_default(local_t)) * 14.0;
-        let alpha = (0.16 + 0.84 * motion::spring_expressive_effects(local_t)).clamp(0.0, 1.0);
+        let dy = (1.0 - motion::ease_out_back(local_t)) * 16.0;
+        let alpha = (0.04 + 0.96 * motion::ease_out_cubic(local_t)).clamp(0.0, 1.0);
         (dy, alpha)
     }
     /// Native phone DPI-adaptive launcher density; game HUD scale is untouched.
@@ -1731,7 +1731,12 @@ impl<'a> Ui<'a> {
             theme.text_primary
         };
 
-        // Soft electric outer glow behind primary accent CTA
+        // Gentle breathing outer halo behind primary accent CTA
+        let breath = if accent && !motion::reduced_motion() {
+            0.78 + 0.22 * (motion::ambient_time() * 2.1).sin()
+        } else {
+            1.0
+        };
         if accent && !theme.is_light {
             self.rounded(
                 x - 2.0,
@@ -1739,15 +1744,15 @@ impl<'a> Ui<'a> {
                 total_w + 4.0,
                 h + 4.0,
                 11.5,
-                color::with_alpha(theme.accent, 0.22),
+                color::with_alpha(theme.accent, 0.22 * breath),
             );
             self.rounded(
-                x - 4.0,
-                y - 2.5,
-                total_w + 8.0,
-                h + 7.0,
-                13.5,
-                color::with_alpha(theme.accent, 0.09),
+                x - 4.5,
+                y - 3.0,
+                total_w + 9.0,
+                h + 8.0,
+                14.0,
+                color::with_alpha(theme.accent, 0.10 * breath),
             );
         }
         // Leading primary segment: outer-left 10dp, inner-right 4dp
@@ -1766,8 +1771,29 @@ impl<'a> Ui<'a> {
                 lead_r[1] + 1.0,
                 (lead_r[2] - 10.0).max(4.0),
                 1.2,
-                color::with_alpha(color::hex(0xFFFFFF, 255), 0.42),
+                color::with_alpha(color::hex(0xFFFFFF, 255), 0.44),
             );
+            if !motion::reduced_motion() && lead_r[2] > 48.0 {
+                let cycle = (motion::ambient_time() * 0.30) % 1.0;
+                if cycle < 0.38 {
+                    let sweep = motion::ease_out_cubic(cycle / 0.38);
+                    let gw = 44.0;
+                    let gx = lead_r[0] - gw + sweep * (lead_r[2] + gw * 1.4);
+                    let x0 = gx.max(lead_r[0] + 2.0);
+                    let x1 = (gx + gw).min(lead_r[0] + lead_r[2] - 2.0);
+                    if x1 > x0 + 2.0 {
+                        let fade = (1.0 - (sweep - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+                        self.rounded(
+                            x0,
+                            lead_r[1] + 2.0,
+                            x1 - x0,
+                            (lead_r[3] - 4.0).max(4.0),
+                            6.0,
+                            color::with_alpha(color::hex(0xFFFFFF, 255), 0.16 * fade),
+                        );
+                    }
+                }
+            }
         } else {
             self.border(lead_r[0], lead_r[1], lead_r[2], lead_r[3], 9.0, theme.border);
         }
@@ -3131,7 +3157,7 @@ impl<'a> Ui<'a> {
                 color::with_alpha(theme.accent, 0.026 + 0.012 * wave_b),
             );
             let step = 48.0;
-            let dot_c = color::with_alpha(theme.accent, 0.065);
+            let dot_c = color::with_alpha(theme.accent, 0.036);
             let mut gy = y + 24.0;
             while gy < y + h - 8.0 {
                 let mut gx = x + 24.0;
@@ -3709,7 +3735,7 @@ impl<'a> Ui<'a> {
             ring_r * 2.0,
             ring_r * 2.0,
             ring_r * 0.32,
-            color::with_alpha(color::hex(0x061022, 255), 0.90 * ring_t * a),
+            color::with_alpha(color::hex(0x181F20, 255), 0.92 * ring_t * a),
         );
         self.stroke_rounded(
             cx - ring_r,
@@ -3724,7 +3750,7 @@ impl<'a> Ui<'a> {
         // Crisp electric corner tech brackets
         let br_off = ring_r + 8.0 + (1.0 - ring_t) * 14.0;
         let br_len = (size * 0.17).clamp(10.0, 16.0);
-        let br_c = color::with_alpha(color::hex(0x67E8F9, 255), 0.85 * ring_t * a);
+        let br_c = color::with_alpha(lerp_color(glow, color::hex(0xFFFFFF, 255), 0.42), 0.85 * ring_t * a);
         for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let bx = cx + sx * br_off;
             let by = cy + sy * br_off;
@@ -3753,20 +3779,23 @@ impl<'a> Ui<'a> {
         }
         let theme = active_theme();
         let accent = theme.accent;
-        let bright = color::hex(0x67E8F9, 255);
+        let bright = lerp_color(accent, color::hex(0xFFFFFF, 255), 0.45);
         let white = color::hex(0xFFFFFF, 255);
+        let void_top = color::hex(0x121212, 255);
+        let void_mid = lerp_color(color::hex(0x181818, 255), accent, 0.16);
+        let void_bot = color::hex(0x0E1212, 255);
         let (w, h) = (self.w, self.h);
 
-        // Deep obsidian Volt void with subtle vertical gradient glow
+        // Deep Zalith charcoal-teal void with smooth vertical gradient glow
         self.fill_gradient(
             0.0,
             0.0,
             w,
             h,
             GradientDirection::Vertical,
-            color::with_alpha(color::hex(0x030711, 255), dissolve),
-            color::with_alpha(color::hex(0x02040A, 255), dissolve),
-            Some((0.46, color::with_alpha(color::hex(0x081832, 255), dissolve))),
+            color::with_alpha(void_top, dissolve),
+            color::with_alpha(void_bot, dissolve),
+            Some((0.46, color::with_alpha(void_mid, dissolve))),
             18,
         );
 
@@ -3896,7 +3925,7 @@ impl<'a> Ui<'a> {
                 cx,
                 sub_y,
                 color::with_alpha(bright, title_a * 0.88),
-                "VOLT COBALT  •  MINECRAFT 26.3",
+                "ZALITH EDITION  •  MINECRAFT 26.3",
             );
 
             // Sleek glowing progress bar with electric traveling glint
@@ -3911,7 +3940,7 @@ impl<'a> Ui<'a> {
                 bar_w,
                 bar_h,
                 2.5,
-                color::with_alpha(color::hex(0x10203A, 255), title_a),
+                color::with_alpha(color::hex(0x2A3233, 255), title_a),
             );
             let fill_w = (bar_w * vis_prog.max(0.06)).clamp(bar_h, bar_w);
             self.rounded(
@@ -3977,7 +4006,7 @@ pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
         0.0,
         batch.width,
         batch.height,
-        color::hex(0x040812, 255),
+        color::hex(0x181818, 255),
     );
     wordmark(atlas, batch);
     draw_boot_log(atlas, batch, logs);
@@ -4113,8 +4142,9 @@ fn wrapping_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Vec
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemePreset {
-    ObsidianViolet,
     #[default]
+    Zalith,
+    ObsidianViolet,
     CyberCyan,
     EmeraldForest,
     CrimsonEmber,
@@ -4125,7 +4155,8 @@ pub enum ThemePreset {
 }
 
 impl ThemePreset {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::Zalith,
         Self::CyberCyan,
         Self::ObsidianViolet,
         Self::EmeraldForest,
@@ -4138,6 +4169,7 @@ impl ThemePreset {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Zalith => "Zalith Teal",
             Self::ObsidianViolet => "Obsidian Violet",
             Self::CyberCyan => "Volt Cobalt",
             Self::EmeraldForest => "Emerald Forest",
@@ -4151,6 +4183,7 @@ impl ThemePreset {
 
     pub fn subtitle(self) -> &'static str {
         match self {
+            Self::Zalith => "ZalithLauncher charcoal glass & aqua teal",
             Self::ObsidianViolet => "Deep obsidian dark violet",
             Self::CyberCyan => "Deep obsidian void with electric volt cyan",
             Self::EmeraldForest => "Woodland moss with emerald mint",
@@ -4165,6 +4198,12 @@ impl ThemePreset {
     /// Returns `(bg_rgb, surface_rgb, accent_rgb, grad_start_rgb, grad_mid_rgb, grad_end_rgb, is_light)`
     pub fn palette_rgb(self) -> (u32, u32, u32, u32, u32, u32, bool) {
         match self {
+            // Exact palette from ZalithLauncher values-night/colors_night.xml:
+            // background_app #181818, background_item #2E2E2E, settings_category #31E2D4,
+            // background_menu_element #1F7281.
+            Self::Zalith => (
+                0x181818, 0x2E2E2E, 0x31E2D4, 0x181818, 0x162E32, 0x13191A, false,
+            ),
             Self::ObsidianViolet | Self::Custom => (
                 0x13111C, 0x1D192B, 0x9A7BFF, 0x161129, 0x1E1638, 0x0E0C16, false,
             ),
@@ -4320,16 +4359,16 @@ pub struct LauncherThemeConfig {
 impl Default for LauncherThemeConfig {
     fn default() -> Self {
         Self {
-            preset: ThemePreset::CyberCyan,
+            preset: ThemePreset::Zalith,
             appearance: ThemeAppearance::Dark,
             background_mode: BackgroundMode::Gradient,
-            custom_bg_hex: "#040812".into(),
-            custom_surface_hex: "#0B1324".into(),
-            custom_accent_hex: "#22D3EE".into(),
+            custom_bg_hex: "#181818".into(),
+            custom_surface_hex: "#2E2E2E".into(),
+            custom_accent_hex: "#31E2D4".into(),
             gradient_direction: GradientDirection::DiagonalDown,
-            gradient_start_hex: "#040812".into(),
-            gradient_mid_hex: "#091A36".into(),
-            gradient_end_hex: "#03060D".into(),
+            gradient_start_hex: "#181818".into(),
+            gradient_mid_hex: "#162E32".into(),
+            gradient_end_hex: "#13191A".into(),
             gradient_mid_pos: 0.50,
             use_three_stops: true,
         }
@@ -4494,6 +4533,8 @@ impl LauncherThemeConfig {
 
         let mut bg_rgb = if self.preset == ThemePreset::Custom {
             parse_hex_color(&self.custom_bg_hex).unwrap_or(def_bg)
+        } else if is_light && self.preset == ThemePreset::Zalith {
+            0xBDD9DD
         } else if is_light && self.preset != ThemePreset::DaylightFrost {
             blend_rgb(0xF4F2FA, def_acc, 0.06)
         } else {
@@ -4551,12 +4592,17 @@ impl LauncherThemeConfig {
             (gs_rgb, gm_rgb, ge_rgb)
         };
 
-        let sidebar_rgb = if is_light {
+        let is_zalith = self.preset == ThemePreset::Zalith;
+        let sidebar_rgb = if is_zalith {
+            if is_light { 0xEBF4F3 } else { 0x232323 }
+        } else if is_light {
             blend_rgb(bg_rgb, accent_rgb, 0.07)
         } else {
             blend_rgb(bg_rgb, 0x02040A, 0.56)
         };
-        let header_rgb = if is_light {
+        let header_rgb = if is_zalith {
+            if is_light { 0x2D8B9C } else { 0x232323 }
+        } else if is_light {
             blend_rgb(bg_rgb, 0xFFFFFF, 0.50)
         } else {
             blend_rgb(bg_rgb, surf_rgb, 0.50)
@@ -4566,22 +4612,30 @@ impl LauncherThemeConfig {
         // surface = surfaceContainer
         // surface_bright = surfaceContainerHigh
         // surface_selected = secondaryContainer
-        let surf_dim_rgb = if is_light {
+        let surf_dim_rgb = if is_zalith {
+            if is_light { 0xEBF4F3 } else { 0x232323 }
+        } else if is_light {
             blend_rgb(bg_rgb, 0xFFFFFF, 0.52)
         } else {
             blend_rgb(bg_rgb, surf_rgb, 0.62)
         };
-        let surf_bright_rgb = if is_light {
+        let surf_bright_rgb = if is_zalith {
+            if is_light { 0xDDE0E1 } else { 0x3C3C3C }
+        } else if is_light {
             blend_rgb(surf_rgb, accent_rgb, 0.11)
         } else {
             blend_rgb(surf_rgb, accent_rgb, 0.14)
         };
-        let surf_sel_rgb = if is_light {
+        let surf_sel_rgb = if is_zalith {
+            if is_light { 0xDEEEF1 } else { 0x1F7281 }
+        } else if is_light {
             blend_rgb(surf_rgb, accent_rgb, 0.22)
         } else {
             blend_rgb(surf_rgb, accent_rgb, 0.28)
         };
-        let border_rgb = if is_light {
+        let border_rgb = if is_zalith {
+            if is_light { 0xBFC7CA } else { 0x4C4C4C }
+        } else if is_light {
             blend_rgb(bg_rgb, accent_rgb, 0.18)
         } else {
             blend_rgb(surf_rgb, accent_rgb, 0.24)
@@ -4619,12 +4673,12 @@ impl LauncherThemeConfig {
             gradient_start: color::hex(gs_adj, 255),
             gradient_mid: color::hex(gm_adj, 255),
             gradient_end: color::hex(ge_adj, 255),
-            sidebar_bg: color::hex(sidebar_rgb, 244),
-            header_bg: color::hex(header_rgb, 244),
-            surface: color::hex(surf_rgb, 240),
-            surface_dim: color::hex(surf_dim_rgb, 244),
-            surface_bright: color::hex(surf_bright_rgb, 248),
-            surface_selected: color::hex(surf_sel_rgb, 252),
+            sidebar_bg: color::hex(sidebar_rgb, if is_zalith { 220 } else { 244 }),
+            header_bg: color::hex(header_rgb, if is_zalith { 236 } else { 244 }),
+            surface: color::hex(surf_rgb, if is_zalith { 214 } else { 240 }),
+            surface_dim: color::hex(surf_dim_rgb, if is_zalith { 212 } else { 244 }),
+            surface_bright: color::hex(surf_bright_rgb, if is_zalith { 234 } else { 248 }),
+            surface_selected: color::hex(surf_sel_rgb, if is_zalith { 228 } else { 252 }),
             border: color::hex(border_rgb, 255),
             border_strong: color::hex(border_strong_rgb, 255),
             accent: color::hex(accent_rgb, 255),
@@ -4997,7 +5051,7 @@ mod tests {
         cfg.custom_bg_hex = "invalid".into();
         cfg.gradient_mid_pos = 99.0;
         cfg.sanitize();
-        assert_eq!(cfg.custom_bg_hex, "#08111F");
+        assert_eq!(cfg.custom_bg_hex, "#181818");
         assert_eq!(cfg.gradient_mid_pos, 0.85);
 
         cfg.apply_preset(ThemePreset::DaylightFrost);

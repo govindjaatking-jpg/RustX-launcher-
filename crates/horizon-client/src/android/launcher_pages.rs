@@ -11,6 +11,9 @@ use winit::{
     keyboard::{KeyCode, PhysicalKey},
 };
 
+/// Custom RustX community Discord invite URL. Leave `None` until configured.
+const COMMUNITY_DISCORD_URL: Option<&str> = None;
+
 thread_local! {
     static ACTIVE_SLIDER_DRAG: std::cell::Cell<Option<(Action, f32, f32)>> = const { std::cell::Cell::new(None) };
     static SLIDER_TRACK_TARGETS: std::cell::RefCell<Vec<([f32; 4], Action, f32, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -47,7 +50,8 @@ fn mc_diamond_accent() -> u32 {
 }
 #[inline]
 fn mc_diamond_soft() -> u32 {
-    color::hex(0x07182E, 240)
+    let th = horizon_client::ui_theme::active_theme();
+    color::with_alpha(th.surface_selected, if th.is_light { 0.88 } else { 0.72 })
 }
 #[inline]
 fn my3_nav_active() -> u32 {
@@ -104,6 +108,7 @@ pub(crate) struct AnimState {
     pub intro_start: Option<std::time::Instant>,
     pub intro_elapsed: f32,
     pub intro_done: bool,
+    pub shell_intro_t: f32,
     pub switches: std::collections::HashMap<String, f32>,
 }
 
@@ -129,6 +134,7 @@ impl Default for AnimState {
             intro_start: None,
             intro_elapsed: 0.0,
             intro_done: false,
+            shell_intro_t: 0.0,
             switches: std::collections::HashMap::new(),
         }
     }
@@ -155,6 +161,7 @@ impl AnimState {
 
         if horizon_client::ui_theme::motion::reduced_motion() {
             self.intro_done = true;
+            self.shell_intro_t = 1.0;
             self.last_page = page;
             self.last_category = category;
             self.last_has_modal = has_modal;
@@ -178,7 +185,7 @@ impl AnimState {
             self.last_page = page;
             self.last_category = category;
             self.page_fade = 0.0;
-            self.page_slide = 18.0;
+            self.page_slide = 24.0;
         }
         if modal_changed && has_modal {
             self.modal_anim = 0.0;
@@ -197,16 +204,23 @@ impl AnimState {
             &mut self.nav_pill_y,
             &mut self.nav_pill_vel,
             target_nav_y,
-            380.0,
-            26.0,
+            420.0,
+            24.0,
             dt,
         );
-        self.page_fade = (self.page_fade + dt * 7.5).min(1.0);
+        if self.intro_done && self.shell_intro_t < 1.0 {
+            self.shell_intro_t = (self.shell_intro_t + raw_dt.min(0.05) * 2.5).min(1.0);
+        } else if !self.intro_done && self.intro_elapsed >= 1.50 {
+            // Begin gently gliding the shell in as the intro dissolves.
+            self.shell_intro_t = (self.shell_intro_t + raw_dt.min(0.05) * 2.2).min(1.0);
+        }
+        // Smooth Zalith cut_into / BounceInUp cadence (~230ms fade, crisp spring slide)
+        self.page_fade = (self.page_fade + dt * 4.4).min(1.0);
         self.page_slide *= (1.0 - speed).max(0.0);
-        self.sub_tab_t = (self.sub_tab_t + dt * 7.0).min(1.0);
-        self.toast_anim = (self.toast_anim + dt * 6.5).min(1.0);
+        self.sub_tab_t = (self.sub_tab_t + dt * 5.2).min(1.0);
+        self.toast_anim = (self.toast_anim + dt * 6.0).min(1.0);
         let modal_target = if has_modal { 1.0 } else { 0.0 };
-        self.modal_anim += (modal_target - self.modal_anim) * (dt * 14.0).min(1.0);
+        self.modal_anim += (modal_target - self.modal_anim) * (dt * 12.0).min(1.0);
         self.theme_pulse = (self.theme_pulse + dt * 6.5).min(1.0);
         for i in 0..3 {
             let target = if sections[i] { 1.0 } else { 0.0 };
@@ -252,7 +266,8 @@ impl AnimState {
         if horizon_client::ui_theme::motion::reduced_motion() {
             return false;
         }
-        self.page_fade < 0.99
+        self.shell_intro_t < 0.995
+            || self.page_fade < 0.99
             || self.page_slide.abs() > 0.35
             || (self.nav_pill_y - self.target_nav_y).abs() > 0.25
             || self.nav_pill_vel.abs() > 0.5
@@ -1289,8 +1304,28 @@ impl Launcher {
         let active_th = horizon_client::ui_theme::active_theme();
         ui.draw_theme_background(0.0, 0.0, w, h, &active_th);
 
-        // ---- Top Header Bar (brand lockup ... account pill) ----
-        ui.horizon_logo(18.0, 12.0, 28.0);
+        // Zalith-style SlideInDown / BounceInLeft entrance offset (0.0 once settled)
+        let shell_t = if horizon_client::ui_theme::motion::reduced_motion() {
+            1.0
+        } else {
+            self.anim.shell_intro_t.clamp(0.0, 1.0)
+        };
+        let hdr_dy = if shell_t >= 0.995 {
+            0.0
+        } else {
+            (1.0 - horizon_client::ui_theme::motion::ease_out_cubic(shell_t)) * -18.0
+        };
+        let rail_dx = if shell_t >= 0.995 {
+            0.0
+        } else {
+            (1.0 - horizon_client::ui_theme::motion::ease_out_back(shell_t)) * -26.0
+        };
+
+        // ---- Zalith Frosted Top Header Bar (#232323 dark / #2D8B9C light) ----
+        ui.fill(0.0, hdr_dy, w, 54.0, active_th.header_bg);
+        ui.fill(0.0, 54.0 + hdr_dy, w, 3.0, horizon_client::hud::rgba(0, 0, 0, 44));
+        ui.fill(0.0, 53.0 + hdr_dy, w, 1.0, color::with_alpha(my3_accent(), 0.34));
+        ui.horizon_logo(18.0, 12.0 + hdr_dy, 28.0);
         let account_name = self
             .login
             .profile
@@ -1300,7 +1335,7 @@ impl Launcher {
         let max_pill_w = (w - 196.0).clamp(104.0, 204.0);
         let pill_w = (account_text_w + 64.0).clamp(104.0, max_pill_w);
         let pill_x = (w - 14.0 - pill_w).max(140.0);
-        let pill_y = 8.0;
+        let pill_y = 6.0 + hdr_dy;
         let pill_h = 42.0;
 
         let eq_btn_rect = [(pill_x - 48.0).max(92.0), pill_y, 42.0, pill_h];
@@ -1332,15 +1367,27 @@ impl Launcher {
 
         let brand_w = (eq_btn_rect[0] - 66.0).max(70.0);
         let fitted_brand = ui.fit_text(Face::SemiBold, 16.0, "RustX Launcher", brand_w);
-        ui.text(Face::SemiBold, 16.0, 54.0, 10.0, my3_text(), &fitted_brand);
+        let is_zalith_light = active_th.is_light
+            && self.catalog.config.theme.preset == horizon_client::ui_theme::ThemePreset::Zalith;
+        let hdr_fg = if is_zalith_light {
+            color::hex(0xFFFFFF, 255)
+        } else {
+            my3_text()
+        };
+        let hdr_sub = if is_zalith_light {
+            color::hex(0xEBF4F3, 220)
+        } else {
+            my3_muted()
+        };
+        ui.text(Face::SemiBold, 16.0, 54.0, 10.0 + hdr_dy, hdr_fg, &fitted_brand);
         let version_line = format!("v{} • Android", crate::backend::VERSION);
         let fitted_version = ui.fit_text(Face::Regular, 11.0, &version_line, brand_w);
         ui.text(
             Face::Regular,
             11.0,
             54.0,
-            30.0,
-            my3_muted(),
+            30.0 + hdr_dy,
+            hdr_sub,
             &fitted_version,
         );
 
@@ -1386,10 +1433,9 @@ impl Launcher {
         } else {
             188.0
         };
-        let rail_h = (h - 66.0).max(40.0);
-        ui.fill(10.0, 53.0, (w - 20.0).max(40.0), 1.0, color::with_alpha(my3_accent(), 0.20));
-        ui.m3_tonal_card(6.0, 58.0, sidebar_w - 8.0, rail_h, 12.0, false);
-        ui.stroke_rounded(6.0, 58.0, sidebar_w - 8.0, rail_h, 12.0, 1.1, my3_border());
+        let rail_h = (h - 68.0).max(40.0);
+        ui.rounded(6.0 + rail_dx, 60.0, sidebar_w - 8.0, rail_h, 12.0, active_th.sidebar_bg);
+        ui.stroke_rounded(6.0 + rail_dx, 60.0, sidebar_w - 8.0, rail_h, 12.0, 1.0, my3_border());
         let nav_start_y = 62.0;
         let nav_step = ((h - nav_start_y - 12.0) / Page::ALL.len() as f32).clamp(32.0, 48.0);
         let nav_h = (nav_step - 4.0).clamp(28.0, 44.0);
@@ -1422,9 +1468,9 @@ impl Launcher {
             (vel_stretch / 4.5).clamp(0.0, 1.0),
             0.0,
         );
-        let nav_pill_r = pill_rad.min(8.0);
+        let nav_pill_r = pill_rad.min(10.0);
         ui.rounded(
-            12.0,
+            12.0 + rail_dx,
             pill_draw_y,
             sidebar_w - 24.0,
             pill_draw_h,
@@ -1432,25 +1478,25 @@ impl Launcher {
             my3_nav_active(),
         );
         ui.stroke_rounded(
-            12.0,
+            12.0 + rail_dx,
             pill_draw_y,
             sidebar_w - 24.0,
             pill_draw_h,
             nav_pill_r,
-            2.0,
-            my3_accent(),
+            1.2,
+            color::with_alpha(my3_accent(), 0.72),
         );
         ui.rounded(
-            12.0,
-            pill_draw_y + 6.0,
-            3.5,
-            (pill_draw_h - 12.0).max(10.0),
-            1.5,
+            12.0 + rail_dx,
+            pill_draw_y + 7.0,
+            3.2,
+            (pill_draw_h - 14.0).max(10.0),
+            1.6,
             my3_accent(),
         );
 
         for (i, page) in Page::ALL.iter().enumerate() {
-            let nx = 10.0;
+            let nx = 10.0 + rail_dx;
             let ny = nav_start_y + i as f32 * nav_step;
             let nw = sidebar_w - 20.0;
             let selected = *page == self.catalog.page;
@@ -1616,7 +1662,7 @@ impl Launcher {
                 let touch_cfg = horizon_client::touch::Settings::load_from(
                     &game_home.join("horizon-touch.json"),
                 );
-                let card_y = 58.0 + slide_y;
+                let card_y = 60.0 + slide_y;
                 let bottom_reserve = if self.error.is_some() || !self.catalog.status.is_empty() {
                     46.0
                 } else {
@@ -1626,7 +1672,8 @@ impl Launcher {
                 let narrow_play = content_w < 360.0;
                 let v_gap = if short_h { 8.0 } else { 10.0 };
                 let total_avail_h = (h - card_y - bottom_reserve).clamp(220.0, 560.0);
-                let notice_h = if narrow_play {
+                let has_discord = COMMUNITY_DISCORD_URL.is_some();
+                let notice_h = if narrow_play && has_discord {
                     88.0
                 } else if compact {
                     52.0
@@ -1642,11 +1689,13 @@ impl Launcher {
                 let bento_y = notice_y + notice_h + v_gap;
                 let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
 
-                // RustX Launcher Volt Cobalt banner + Discord CTA
+                // RustX Launcher Zalith Edition banner (optional Discord CTA once configured)
                 ui.rounded(content_x, notice_y, content_w, notice_h, 10.0, mc_diamond_soft());
-                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 10.0, 1.2, color::with_alpha(mc_diamond_accent(), 0.65));
-                ui.rounded(content_x + 2.0, notice_y + 6.0, 3.0, (notice_h - 12.0).max(10.0), 1.5, mc_diamond_accent());
-                let (disc_r, text_w) = if narrow_play {
+                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 10.0, 1.1, color::with_alpha(mc_diamond_accent(), 0.55));
+                ui.rounded(content_x + 2.0, notice_y + 7.0, 3.0, (notice_h - 14.0).max(10.0), 1.5, mc_diamond_accent());
+                let (disc_r, text_w) = if !has_discord {
+                    ([0.0; 4], (content_w - 24.0).max(80.0))
+                } else if narrow_play {
                     (
                         [content_x + 12.0, notice_y + 42.0, (content_w - 24.0).max(96.0), 38.0],
                         (content_w - 24.0).max(80.0),
@@ -1670,7 +1719,7 @@ impl Launcher {
                     notice_y + 6.0,
                     text_w,
                     mc_diamond_accent(),
-                    "RUSTX LAUNCHER • VOLT COBALT EDITION",
+                    "RUSTX LAUNCHER • ZALITH EDITION",
                 );
                 ui.text_clipped(
                     Face::Regular,
@@ -1681,24 +1730,26 @@ impl Launcher {
                     my3_text(),
                     "Fast native Minecraft Java 26.3 launcher built in Rust for Android.",
                 );
-                ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 6.0, my3_accent());
-                ui.stroke_rounded(
-                    disc_r[0],
-                    disc_r[1],
-                    disc_r[2],
-                    disc_r[3],
-                    6.0,
-                    2.0,
-                    color::with_alpha(my3_text(), 0.25),
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    12.0,
-                    disc_r,
-                    my3_on_accent(),
-                    "Join Discord",
-                );
-                self.targets.push((disc_r, Action::Discord));
+                if has_discord {
+                    ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 8.0, my3_accent());
+                    ui.stroke_rounded(
+                        disc_r[0],
+                        disc_r[1],
+                        disc_r[2],
+                        disc_r[3],
+                        8.0,
+                        1.2,
+                        color::with_alpha(my3_text(), 0.25),
+                    );
+                    ui.centered_fit(
+                        Face::SemiBold,
+                        12.0,
+                        disc_r,
+                        my3_on_accent(),
+                        "Join Discord",
+                    );
+                    self.targets.push((disc_r, Action::Discord));
+                }
 
                 // 1. Volt Cobalt Hero Banner Card with sleek glass rim & glowing Split Button CTA
                 ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
@@ -1907,7 +1958,7 @@ impl Launcher {
                 };
 
                 ui.m3_tonal_card(content_x, bento_y, left_w, bento_h, 10.0, false);
-                ui.stroke_rounded(content_x, bento_y, left_w, bento_h, 10.0, 2.0, my3_border());
+                ui.stroke_rounded(content_x, bento_y, left_w, bento_h, 10.0, 1.0, my3_border());
                 let ver_header = if let Some(ref info) = self.catalog.update_info {
                     format!(
                         "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v{} (DOWNLOADED)",
@@ -1976,18 +2027,23 @@ impl Launcher {
 
                 // Single integrated Community Tonal Pill Row inside Left Bento Card (no duplicate Discord!)
                 let comm_y = bento_y + bento_h - 42.0;
+                let gh_x = if COMMUNITY_DISCORD_URL.is_some() {
+                    button(
+                        &mut ui,
+                        &mut self.targets,
+                        [content_x + 14.0, comm_y, 98.0, 34.0],
+                        "Discord",
+                        Action::Discord,
+                        false,
+                    );
+                    content_x + 118.0
+                } else {
+                    content_x + 14.0
+                };
                 button(
                     &mut ui,
                     &mut self.targets,
-                    [content_x + 14.0, comm_y, 98.0, 34.0],
-                    "Discord",
-                    Action::Discord,
-                    false,
-                );
-                button(
-                    &mut ui,
-                    &mut self.targets,
-                    [content_x + 118.0, comm_y, 98.0, 34.0],
+                    [gh_x, comm_y, 98.0, 34.0],
                     "GitHub",
                     Action::Repository,
                     false,
@@ -1997,7 +2053,7 @@ impl Launcher {
                 if has_two_cols && right_w > 140.0 {
                     let rx = content_x + left_w + bento_gap;
                     ui.m3_tonal_card(rx, bento_y, right_w, bento_h, 10.0, false);
-                    ui.stroke_rounded(rx, bento_y, right_w, bento_h, 10.0, 2.0, my3_border());
+                    ui.stroke_rounded(rx, bento_y, right_w, bento_h, 10.0, 1.0, my3_border());
                     ui.rounded(rx + 14.0, bento_y + 10.0, 28.0, 28.0, 8.0, my3_accent_soft());
                     ui.icon(Icon::Terminal, rx + 20.0, bento_y + 16.0, 16.0, my3_accent());
                     let rt_hdr = ui.fit_text(
@@ -2603,14 +2659,16 @@ impl Launcher {
                     Action::Repository,
                     false,
                 );
-                button(
-                    &mut ui,
-                    &mut self.targets,
-                    [w - 222.0, h - 38.0, 96.0, 28.0],
-                    "Discord",
-                    Action::Discord,
-                    false,
-                );
+                if COMMUNITY_DISCORD_URL.is_some() {
+                    button(
+                        &mut ui,
+                        &mut self.targets,
+                        [w - 222.0, h - 38.0, 96.0, 28.0],
+                        "Discord",
+                        Action::Discord,
+                        false,
+                    );
+                }
             }
         }
 
@@ -2841,14 +2899,24 @@ impl Launcher {
                 rad,
                 horizon_client::hud::rgba(255, 255, 255, (42.0 * fade) as u8),
             );
+            let expand2 = expand * 2.1;
             ui.stroke_rounded(
                 *x - expand,
                 *y - expand,
                 *w + expand * 2.0,
                 *h + expand * 2.0,
                 rad + expand * 0.6,
-                2.0,
-                color::with_alpha(my3_accent(), 0.78 * fade),
+                1.8,
+                color::with_alpha(my3_accent(), 0.76 * fade),
+            );
+            ui.stroke_rounded(
+                *x - expand2,
+                *y - expand2,
+                *w + expand2 * 2.0,
+                *h + expand2 * 2.0,
+                rad + expand2 * 0.6,
+                1.1,
+                color::with_alpha(my3_accent(), 0.32 * fade * fade),
             );
         }
         crate::documents::draw_ui(&mut ui);
@@ -2861,6 +2929,7 @@ impl Launcher {
             let loading_progress = (0.45f32 + session_prog).clamp(0.0, 1.0);
             if loading_progress >= 0.999 && self.anim.intro_elapsed >= 1.85 {
                 self.anim.intro_done = true;
+                self.anim.trigger_page_transition();
             } else {
                 let intro_status = if self.session_worker.is_some() {
                     "Syncing account session & skins..."
@@ -7759,13 +7828,14 @@ impl Launcher {
                 .into();
             }
             Some(Action::Discord) => {
-                self.catalog.status = if crate::platform::open_url("https://discord.gg/CjyWBu2mC7")
-                {
-                    "Discord opened in browser."
-                } else {
-                    "No browser available to open Discord."
+                if let Some(url) = COMMUNITY_DISCORD_URL {
+                    self.catalog.status = if crate::platform::open_url(url) {
+                        "Discord opened in browser."
+                    } else {
+                        "No browser available to open Discord."
+                    }
+                    .into();
                 }
-                .into();
             }
             Some(Action::Account) => {
                 self.catalog.editing = None;
@@ -8197,7 +8267,7 @@ impl Launcher {
                     && appearance == horizon_client::ui_theme::ThemeAppearance::Dark
                 {
                     self.catalog.config.theme.preset =
-                        horizon_client::ui_theme::ThemePreset::CyberCyan;
+                        horizon_client::ui_theme::ThemePreset::Zalith;
                 }
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
@@ -8316,6 +8386,7 @@ impl Launcher {
             }
             Some(Action::SkipIntro) => {
                 self.anim.intro_done = true;
+                self.anim.trigger_page_transition();
             }
             Some(Action::SetInstalledSubTab(tab)) => {
                 self.catalog.installed_sub_tab = tab;
