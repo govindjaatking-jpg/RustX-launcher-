@@ -2573,7 +2573,7 @@ impl Launcher {
 
             ui.set_clip(Some([right_x - 1.0, list_top, right_w + 2.0, view_h]));
             if self.music.tracks.is_empty() {
-                ui.m3_tonal_card(right_x, list_top, right_w, 68.0.min(view_h), 10.0, false);
+                ui.m3_tonal_card(right_x, list_top, right_w, 68.0_f32.min(view_h), 10.0, false);
                 ui.centered_fit(
                     Face::Regular,
                     11.0,
