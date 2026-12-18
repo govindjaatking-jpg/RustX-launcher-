@@ -529,14 +529,15 @@ fn default_mcpe_preset_desc() -> String {
     "Vanilla touch controls".into()
 }
 fn default_goy_preset_desc() -> String {
-    "MojoLauncher classic touch layout (v2)".into()
+    "MojoLauncher exact default layout (v3)".into()
 }
 fn default_floating_pos() -> [f32; 2] {
-    [0.955, 0.025]
+    [0.73, 0.0]
 }
 fn is_legacy_floating_pos(pos: [f32; 2]) -> bool {
     ((pos[0] - 0.02).abs() < 0.006 && (pos[1] - 0.03).abs() < 0.006)
         || ((pos[0] - 0.48).abs() < 0.006 && (pos[1] - 0.02).abs() < 0.006)
+        || ((pos[0] - 0.955).abs() < 0.006 && (pos[1] - 0.025).abs() < 0.006)
 }
 fn default_pointer_scale() -> f32 {
     1.0
@@ -677,14 +678,14 @@ impl Settings {
             ..Self::default()
         };
         for m in 0..3 {
-            let mut mv = Placement::new(0.145, 0.72, 0.41);
+            let mut mv = Placement::new(0.158, 0.712, 0.41);
             mv.opacity = 0.86;
-            mv.visible_in_game = true;
+            mv.visible_in_game = false;
             mv.visible_in_menu = false;
             s.layouts[m][Control::Move as usize] = mv;
         }
         for c in Control::ALL {
-            s.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
+            s.button_visibility[c as usize] = 2;
         }
         s.sanitize();
         s
@@ -741,16 +742,16 @@ impl Settings {
             if s.custom_buttons.is_empty() || refresh_default {
                 s.custom_buttons = Self::default_goy_buttons();
                 for c in Control::ALL {
-                    s.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
+                    s.button_visibility[c as usize] = 2;
                 }
             }
             if refresh_default {
                 s.joystick_style = JoystickStyle::default();
                 s.mode = Mode::Dpad;
                 for m in 0..3 {
-                    let mut mv = Placement::new(0.145, 0.72, 0.41);
+                    let mut mv = Placement::new(0.158, 0.712, 0.41);
                     mv.opacity = 0.86;
-                    mv.visible_in_game = true;
+                    mv.visible_in_game = false;
                     mv.visible_in_menu = false;
                     s.layouts[m][Control::Move as usize] = mv;
                 }
@@ -1728,11 +1729,20 @@ impl Settings {
             p.use_goy_style = true;
             p.shape = 0;
             p.opacity = opacity;
-            p.stroke_size = 1.0;
+            // Exact MojoLauncher default.json styling: sharp borderless flat dark charcoal tiles
+            // (bgColor 0x4D000000), soft translucent white press tint, accent toggle tint.
+            p.button_color = 0xFF000000;
+            p.on_click_color = 0xFF5A5A5A;
+            p.on_toggle_color = 0xFF81721F; // ABGR for Zalith/Mojo #1F7281 teal
+            p.stroke_size = 0.0;
             p.stroke_margin = 0.0;
-            p.roundness = 3.0;
-            p.stroke_roundness = 3.0;
+            p.stroke_color = 0xFFFFFFFF;
+            p.on_click_stroke_color = 0xFFFFFFFF;
+            p.on_toggle_stroke_color = 0xFFD4E231; // ABGR for #31E2D4 aqua-teal
+            p.roundness = 0.0;
+            p.stroke_roundness = 0.0;
             p.shadow_size = 0.0;
+            p.swipeable = matches!(label, "▲" | "◀" | "▼" | "▶");
             p.visible_in_game = in_game;
             p.visible_in_menu = in_menu;
             super::CustomButton {
@@ -1745,28 +1755,28 @@ impl Settings {
                 layouts: [p; 3],
             }
         };
-        // Authentic MojoLauncher classic layout: sharp translucent tiles, thin crisp borders,
-        // right-corner clearance for the tiny floating settings gear icon.
+        // Exact 1:1 MojoLauncher (app_mojo/src/main/assets/default.json) 16-button layout:
+        // flat wide top strip (Debug, Chat, ESC, Tab, Mouse + 3rd below Debug),
+        // classic 3x3 bottom-left block (PRI/▲/SEC, ◀/◇/▶, GUI/▼/Inv), and right ⬛ Jump.
         vec![
-            // Left combat & menu clicks above the D-Pad (visible in game and menus)
-            make("PRI", "key.mouse.left", 0.072, 0.36, 0.145, 1.18, 0.94, true, false, 0.86, true, true),
-            make("SEC", "key.mouse.right", 0.180, 0.36, 0.145, 1.18, 0.94, true, false, 0.86, true, true),
-            // Top-left utility bar
-            make("ESC", "key.keyboard.escape", 0.068, 0.065, 0.082, 1.18, 0.86, false, false, 0.82, true, true),
-            make("GUI", "key.keyboard.f1", 0.145, 0.065, 0.082, 1.14, 0.86, false, false, 0.78, true, false),
-            make("DEBUG", "key.keyboard.f3", 0.226, 0.065, 0.082, 1.28, 0.86, false, false, 0.78, true, false),
-            make("3RD", "key.keyboard.f5", 0.308, 0.065, 0.082, 1.16, 0.86, false, false, 0.78, true, false),
-            // Top-right utility bar (leaves top-right corner clear for tiny MJ-style gear button)
-            make("CHAT", "key.keyboard.t", 0.655, 0.065, 0.082, 1.20, 0.86, false, false, 0.78, true, false),
-            make("TAB", "key.keyboard.tab", 0.735, 0.065, 0.082, 1.14, 0.86, false, false, 0.78, true, false),
-            make("MOUSE", "mouse.virtual.toggle", 0.828, 0.065, 0.082, 1.38, 0.86, false, false, 0.84, true, true),
-            // Right-side classic Mojo action cluster
-            make("SWAP", "key.keyboard.f", 0.810, 0.39, 0.108, 1.18, 0.88, false, false, 0.80, true, false),
-            make("DROP", "key.keyboard.q", 0.915, 0.39, 0.108, 1.18, 0.88, false, false, 0.80, true, false),
-            make("SPRINT", "key.keyboard.left.control", 0.805, 0.57, 0.118, 1.24, 0.90, false, true, 0.82, true, false),
-            make("SNEAK", "key.keyboard.left.shift", 0.915, 0.57, 0.118, 1.20, 0.90, false, true, 0.82, true, false),
-            make("INV", "key.keyboard.e", 0.798, 0.78, 0.130, 1.18, 0.96, false, false, 0.86, true, true),
-            make("JUMP", "key.keyboard.space", 0.912, 0.78, 0.165, 1.02, 1.02, true, false, 0.88, true, false),
+            make("Debug", "key.keyboard.f3", 0.068, 0.060, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
+            make("Chat", "key.keyboard.t", 0.184, 0.060, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
+            make("ESC", "key.keyboard.escape", 0.300, 0.060, 0.084, 2.15, 0.90, false, false, 0.90, true, true),
+            make("Tab", "key.keyboard.tab", 0.416, 0.060, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
+            make("3rd", "key.keyboard.f5", 0.068, 0.154, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
+            make("Mouse", "mouse.virtual.toggle", 0.932, 0.060, 0.084, 2.15, 0.90, false, false, 0.92, true, true),
+            // 3x3 bottom-left MojoLauncher control block
+            make("PRI", "key.mouse.left", 0.064, 0.545, 0.146, 1.00, 1.00, true, false, 0.92, true, true),
+            make("▲", "key.keyboard.w", 0.158, 0.545, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
+            make("SEC", "key.mouse.right", 0.252, 0.545, 0.146, 1.00, 1.00, true, false, 0.92, true, true),
+            make("◀", "key.keyboard.a", 0.064, 0.712, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
+            make("◇", "key.keyboard.left.shift", 0.158, 0.712, 0.146, 1.00, 1.00, false, true, 0.92, true, false),
+            make("▶", "key.keyboard.d", 0.252, 0.712, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
+            make("GUI", "key.keyboard.f1", 0.064, 0.879, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
+            make("▼", "key.keyboard.s", 0.158, 0.879, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
+            make("Inv", "key.keyboard.e", 0.252, 0.879, 0.146, 1.00, 1.00, false, false, 0.92, true, true),
+            // Bottom-right Jump square
+            make("⬛", "key.keyboard.space", 0.865, 0.712, 0.156, 1.00, 1.00, true, false, 0.92, true, false),
         ]
     }
 

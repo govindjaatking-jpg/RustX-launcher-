@@ -371,7 +371,7 @@ fun HorizonArchiveMigrationNoticeCard(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = "RUSTX LAUNCHER • CYBER COBALT EDITION",
+                    text = "VORTEX LAUNCHER • ZALITH EDITION",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
@@ -479,7 +479,7 @@ fun HorizonComposeLauncherApp(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "RUSTX",
+                                text = "VORTEX",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -757,7 +757,7 @@ private fun HorizonPlayDashboard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v1.0.2",
+                            text = "CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER v1.0.2",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1152,7 +1152,7 @@ private fun HorizonCatalogPanel(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = "${destination.label} — RustX Launcher v1.0.2",
+                        text = "${destination.label} — Vortex Launcher v1.0.2",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

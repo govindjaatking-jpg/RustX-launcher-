@@ -162,7 +162,7 @@ fn init_logging() {
         } else {
             log::LevelFilter::Info
         })
-        .with_tag("RustX");
+        .with_tag("Vortex");
     if trace_gles {
         logger = logger.with_filter(
             android_logger::FilterBuilder::new()
@@ -278,7 +278,7 @@ fn android_main(app: AndroidApp) {
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })
         .and_then(|events| events.run_app(&mut launcher).map_err(Into::into));
     if let Err(error) = result {
-        log::error!("RustX: {error}");
+        log::error!("Vortex: {error}");
         diagnostics::record_error(&error.to_string());
         horizon_client::crash::report_error(&home, "client", &*error);
         let _ = std::fs::write(home.join("android-error.txt"), error.to_string());

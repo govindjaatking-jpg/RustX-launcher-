@@ -11,7 +11,7 @@ use winit::{
     keyboard::{KeyCode, PhysicalKey},
 };
 
-/// Custom RustX community Discord invite URL. Leave `None` until configured.
+/// Custom Vortex community Discord invite URL. Leave `None` until configured.
 const COMMUNITY_DISCORD_URL: Option<&str> = None;
 
 thread_local! {
@@ -442,6 +442,19 @@ pub(super) enum Action {
     ResetTheme,
     // Intro & Installed / File Manager actions
     SkipIntro,
+    MusicPick,
+    MusicToggle,
+    MusicNext,
+    MusicPrev,
+    MusicStop,
+    MusicSeekDelta(i32),
+    MusicVolumeDelta(i8),
+    MusicCycleRepeat,
+    MusicToggleShuffle,
+    MusicPlayIndex(usize),
+    MusicRemoveIndex(usize),
+    MusicOpenSpotify,
+    MusicMediaKey(i32),
     SetInstalledSubTab(crate::catalog::InstalledSubTab),
     SetInstalledFilter(crate::catalog::InstalledFilter),
     CycleInstalledSort,
@@ -845,6 +858,7 @@ fn page_icon(page: Page) -> Icon {
         Page::Installed => Icon::Installed,
         Page::Settings => Icon::Settings,
         Page::Skins => Icon::Skins,
+        Page::Music => Icon::Music,
     }
 }
 
@@ -1301,6 +1315,7 @@ impl Launcher {
             None
         };
         let (w, h) = (ui.w, ui.h);
+        self.music.poll(&self.home, self.catalog.page == Page::Music);
         let active_th = horizon_client::ui_theme::active_theme();
         ui.draw_theme_background(0.0, 0.0, w, h, &active_th);
 
@@ -1321,10 +1336,10 @@ impl Launcher {
             (1.0 - horizon_client::ui_theme::motion::ease_out_back(shell_t)) * -26.0
         };
 
-        // ---- Zalith Frosted Top Header Bar (#232323 dark / #2D8B9C light) ----
+        // ---- ZalithLauncher Signature Tinted Top Bar + Soft Drop Shadow ----
         ui.fill(0.0, hdr_dy, w, 54.0, active_th.header_bg);
-        ui.fill(0.0, 54.0 + hdr_dy, w, 3.0, horizon_client::hud::rgba(0, 0, 0, 44));
-        ui.fill(0.0, 53.0 + hdr_dy, w, 1.0, color::with_alpha(my3_accent(), 0.34));
+        ui.fill(0.0, 54.0 + hdr_dy, w, 5.0, horizon_client::hud::rgba(0, 0, 0, 38));
+        ui.fill(0.0, 53.0 + hdr_dy, w, 1.0, horizon_client::hud::rgba(255, 255, 255, 34));
         ui.horizon_logo(18.0, 12.0 + hdr_dy, 28.0);
         let account_name = self
             .login
@@ -1338,47 +1353,49 @@ impl Launcher {
         let pill_y = 6.0 + hdr_dy;
         let pill_h = 42.0;
 
+        let hdr_c = active_th.header_bg;
+        let hdr_lum = 0.299 * (hdr_c & 0xFF) as f32
+            + 0.587 * ((hdr_c >> 8) & 0xFF) as f32
+            + 0.114 * ((hdr_c >> 16) & 0xFF) as f32;
+        let hdr_fg = if hdr_lum < 185.0 {
+            color::hex(0xFFFFFF, 255)
+        } else {
+            color::hex(0x10181B, 255)
+        };
+        let hdr_sub = color::with_alpha(hdr_fg, 0.80);
+        let hdr_btn_bg = if hdr_lum < 185.0 {
+            horizon_client::hud::rgba(255, 255, 255, 34)
+        } else {
+            horizon_client::hud::rgba(0, 0, 0, 22)
+        };
+
         let eq_btn_rect = [(pill_x - 48.0).max(92.0), pill_y, 42.0, pill_h];
-        ui.rounded(
-            eq_btn_rect[0],
-            eq_btn_rect[1],
-            eq_btn_rect[2],
-            eq_btn_rect[3],
-            9.0,
-            my3_surface(),
-        );
-        ui.stroke_rounded(
-            eq_btn_rect[0],
-            eq_btn_rect[1],
-            eq_btn_rect[2],
-            eq_btn_rect[3],
-            9.0,
-            1.2,
-            my3_border(),
-        );
+        ui.rounded(eq_btn_rect[0], eq_btn_rect[1], eq_btn_rect[2], eq_btn_rect[3], 10.0, hdr_btn_bg);
         ui.icon(
             Icon::Gamepad,
             eq_btn_rect[0] + 12.0,
             eq_btn_rect[1] + 12.0,
             18.0,
-            my3_accent(),
+            hdr_fg,
         );
         self.targets.push((eq_btn_rect, Action::OpenControlEditor));
 
-        let brand_w = (eq_btn_rect[0] - 66.0).max(70.0);
-        let fitted_brand = ui.fit_text(Face::SemiBold, 16.0, "RustX Launcher", brand_w);
-        let is_zalith_light = active_th.is_light
-            && self.catalog.config.theme.preset == horizon_client::ui_theme::ThemePreset::Zalith;
-        let hdr_fg = if is_zalith_light {
-            color::hex(0xFFFFFF, 255)
-        } else {
-            my3_text()
-        };
-        let hdr_sub = if is_zalith_light {
-            color::hex(0xEBF4F3, 220)
-        } else {
-            my3_muted()
-        };
+        let mut brand_right = eq_btn_rect[0] - 12.0;
+        if w >= 460.0 && eq_btn_rect[0] - 48.0 > 180.0 {
+            let mus_r = [eq_btn_rect[0] - 48.0, pill_y, 42.0, pill_h];
+            let mus_bg = if self.music.playing || self.catalog.page == Page::Music {
+                color::with_alpha(my3_accent(), 0.34)
+            } else {
+                hdr_btn_bg
+            };
+            ui.rounded(mus_r[0], mus_r[1], mus_r[2], mus_r[3], 10.0, mus_bg);
+            ui.icon(Icon::Music, mus_r[0] + 12.0, mus_r[1] + 12.0, 18.0, hdr_fg);
+            self.targets.push((mus_r, Action::Page(Page::Music)));
+            brand_right = mus_r[0] - 12.0;
+        }
+
+        let brand_w = (brand_right - 54.0).max(70.0);
+        let fitted_brand = ui.fit_text(Face::SemiBold, 16.0, "Vortex Launcher", brand_w);
         ui.text(Face::SemiBold, 16.0, 54.0, 10.0 + hdr_dy, hdr_fg, &fitted_brand);
         let version_line = format!("v{} • Android", crate::backend::VERSION);
         let fitted_version = ui.fit_text(Face::Regular, 11.0, &version_line, brand_w);
@@ -1483,8 +1500,8 @@ impl Launcher {
             sidebar_w - 24.0,
             pill_draw_h,
             nav_pill_r,
-            1.2,
-            color::with_alpha(my3_accent(), 0.72),
+            1.0,
+            color::with_alpha(my3_accent(), 0.36),
         );
         ui.rounded(
             12.0 + rail_dx,
@@ -1689,7 +1706,7 @@ impl Launcher {
                 let bento_y = notice_y + notice_h + v_gap;
                 let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
 
-                // RustX Launcher Zalith Edition banner (optional Discord CTA once configured)
+                // Vortex Launcher Zalith Edition banner (optional Discord CTA once configured)
                 ui.rounded(content_x, notice_y, content_w, notice_h, 10.0, mc_diamond_soft());
                 ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 10.0, 1.1, color::with_alpha(mc_diamond_accent(), 0.55));
                 ui.rounded(content_x + 2.0, notice_y + 7.0, 3.0, (notice_h - 14.0).max(10.0), 1.5, mc_diamond_accent());
@@ -1719,7 +1736,7 @@ impl Launcher {
                     notice_y + 6.0,
                     text_w,
                     mc_diamond_accent(),
-                    "RUSTX LAUNCHER • ZALITH EDITION",
+                    "VORTEX LAUNCHER • ZALITH EDITION",
                 );
                 ui.text_clipped(
                     Face::Regular,
@@ -1753,7 +1770,7 @@ impl Launcher {
 
                 // 1. Volt Cobalt Hero Banner Card with sleek glass rim & glowing Split Button CTA
                 ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
-                ui.stroke_rounded(content_x, card_y, content_w, hero_h, 18.0, 1.2, color::with_alpha(my3_accent(), 0.34));
+                ui.stroke_rounded(content_x, card_y, content_w, hero_h, 18.0, 1.0, color::with_alpha(my3_border(), 0.42));
                 ui.rounded(
                     content_x + 13.0,
                     card_y + 11.0,
@@ -1961,16 +1978,16 @@ impl Launcher {
                 ui.stroke_rounded(content_x, bento_y, left_w, bento_h, 10.0, 1.0, my3_border());
                 let ver_header = if let Some(ref info) = self.catalog.update_info {
                     format!(
-                        "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v{} (DOWNLOADED)",
+                        "CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER v{} (DOWNLOADED)",
                         info.version
                     )
                 } else if installed {
                     format!(
-                        "CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER v{} (DOWNLOADED)",
+                        "CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER v{} (DOWNLOADED)",
                         crate::updater::CURRENT_VERSION
                     )
                 } else {
-                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • RUSTX LAUNCHER".to_owned()
+                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • VORTEX LAUNCHER".to_owned()
                 };
                 let fit_vh = ui.fit_text(Face::SemiBold, 10.8, &ver_header, left_w - 28.0);
                 ui.text(
@@ -2059,7 +2076,7 @@ impl Launcher {
                     let rt_hdr = ui.fit_text(
                         Face::SemiBold,
                         12.5,
-                        "RustX Mod Engine",
+                        "Vortex Mod Engine",
                         right_w - 54.0,
                     );
                     ui.text(Face::SemiBold, 12.5, rx + 48.0, bento_y + 10.0, my3_text(), &rt_hdr);
@@ -2133,6 +2150,216 @@ impl Launcher {
                         Action::Page(Page::Mods),
                         false,
                     );
+                }
+            }
+        } else if page == Page::Music {
+            let mut my = 62.0 + slide_y;
+            let header_h = 40.0;
+            ui.icon(Icon::Music, content_x, my + 4.0, 22.0, my3_accent());
+            ui.text(Face::SemiBold, 17.0, content_x + 30.0, my + 1.0, my3_text(), "Vortex Music");
+            ui.text_clipped(
+                Face::Regular,
+                10.8,
+                content_x + 30.0,
+                my + 22.0,
+                (content_w - 170.0).max(80.0),
+                my3_muted(),
+                if self.music.status.is_empty() {
+                    "Play local MP3/OGG/WAV/M4A/FLAC songs or control Spotify in background"
+                } else {
+                    &self.music.status
+                },
+            );
+            let add_w = (content_w * 0.28).clamp(112.0, 148.0);
+            button(
+                &mut ui,
+                &mut self.targets,
+                [content_x + content_w - add_w, my + 3.0, add_w, 34.0],
+                "+ Add Songs",
+                Action::MusicPick,
+                true,
+            );
+            my += header_h + 10.0;
+
+            // Now Playing frosted Zalith card
+            let np_h = 114.0;
+            ui.m3_tonal_card(content_x, my, content_w, np_h, 12.0, true);
+            // Animated equalizer artwork badge
+            let art_x = content_x + 14.0;
+            let art_y = my + 14.0;
+            ui.rounded(art_x, art_y, 50.0, 50.0, 10.0, my3_nav_active());
+            let eq_t = horizon_client::ui_theme::motion::ambient_time();
+            for bi in 0..4usize {
+                let amp = if self.music.playing && !horizon_client::ui_theme::motion::reduced_motion() {
+                    0.30 + 0.70 * ((eq_t * (5.2 + bi as f32 * 1.4) + bi as f32 * 1.1).sin() * 0.5 + 0.5)
+                } else {
+                    0.26 + (bi % 2) as f32 * 0.12
+                };
+                let bh = 28.0 * amp;
+                let bx = art_x + 10.0 + bi as f32 * 8.0;
+                ui.rounded(bx, art_y + 39.0 - bh, 5.0, bh, 2.0, my3_accent());
+            }
+            let title_x = art_x + 62.0;
+            let title_w = (content_w - 92.0).max(80.0);
+            let now_title = self
+                .music
+                .current_title()
+                .unwrap_or("No song playing — tap + Add Songs");
+            ui.text_clipped(Face::SemiBold, 14.0, title_x, my + 14.0, title_w, my3_text(), now_title);
+            let time_txt = format!(
+                "{} / {}  •  {} track{}",
+                music::format_time(self.music.pos_ms),
+                music::format_time(self.music.dur_ms),
+                self.music.tracks.len(),
+                if self.music.tracks.len() == 1 { "" } else { "s" }
+            );
+            ui.text_clipped(Face::Regular, 10.8, title_x, my + 34.0, title_w, my3_muted(), &time_txt);
+
+            // Progress bar
+            let bar_y = my + 54.0;
+            let bar_w = title_w;
+            ui.rounded(title_x, bar_y, bar_w, 6.0, 3.0, color::with_alpha(my3_border(), 0.70));
+            let frac = if self.music.dur_ms > 0 {
+                (self.music.pos_ms as f32 / self.music.dur_ms as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            if frac > 0.005 {
+                ui.rounded(title_x, bar_y, (bar_w * frac).max(6.0), 6.0, 3.0, my3_accent());
+            }
+
+            // Transport controls row
+            let ctl_y = my + 72.0;
+            let play_lbl = if self.music.playing { "Pause" } else { "Play" };
+            let vol_lbl = format!("Vol {:.0}%", self.music.volume * 100.0);
+            let rep_lbl = self.music.repeat.label();
+            let shuf_lbl = if self.music.shuffle { "Shuffle: On" } else { "Shuffle" };
+            let btns: [(&str, f32, Action, bool); 9] = [
+                ("Prev", 52.0, Action::MusicPrev, false),
+                ("-10s", 46.0, Action::MusicSeekDelta(-10_000), false),
+                (play_lbl, 68.0, Action::MusicToggle, true),
+                ("+10s", 46.0, Action::MusicSeekDelta(10_000), false),
+                ("Next", 52.0, Action::MusicNext, false),
+                (rep_lbl, 86.0, Action::MusicCycleRepeat, self.music.repeat != music::RepeatMode::Off),
+                (shuf_lbl, 76.0, Action::MusicToggleShuffle, self.music.shuffle),
+                ("Vol-", 44.0, Action::MusicVolumeDelta(-1), false),
+                ("Vol+", 44.0, Action::MusicVolumeDelta(1), false),
+            ];
+            let mut bx = content_x + 12.0;
+            let max_bx = content_x + content_w - 12.0;
+            for (lbl, bw, act, hi) in btns {
+                if bx + bw > max_bx {
+                    break;
+                }
+                button(&mut ui, &mut self.targets, [bx, ctl_y, bw, 30.0], lbl, act, hi);
+                bx += bw + 6.0;
+            }
+            if bx + 62.0 <= max_bx {
+                ui.text(Face::Medium, 10.6, bx + 4.0, ctl_y + 8.0, my3_muted(), &vol_lbl);
+            }
+            my += np_h + 10.0;
+
+            // Spotify & Background Media Remote Card (no DRM downloading)
+            let sp_h = if compact { 82.0 } else { 58.0 };
+            ui.m3_tonal_card(content_x, my, content_w, sp_h, 12.0, false);
+            ui.text_clipped(
+                Face::SemiBold,
+                12.2,
+                content_x + 14.0,
+                my + 10.0,
+                (content_w - 280.0).max(120.0),
+                my3_accent(),
+                "Spotify & Background Music Remote",
+            );
+            ui.text_clipped(
+                Face::Regular,
+                10.2,
+                content_x + 14.0,
+                my + 28.0,
+                (content_w - if compact { 28.0 } else { 290.0 }).max(120.0),
+                my3_muted(),
+                "Play Spotify in background (direct Spotify downloads aren't supported due to DRM).",
+            );
+            let ry = if compact { my + 46.0 } else { my + 14.0 };
+            let mut rx = if compact {
+                content_x + 14.0
+            } else {
+                content_x + content_w - 274.0
+            };
+            for (lbl, bw, act, hi) in [
+                ("Open Spotify", 96.0, Action::MusicOpenSpotify, true),
+                ("<<", 42.0, Action::MusicMediaKey(88), false),
+                ("Play/||", 64.0, Action::MusicMediaKey(85), false),
+                (">>", 42.0, Action::MusicMediaKey(87), false),
+            ] {
+                if rx + bw <= content_x + content_w - 10.0 {
+                    button(&mut ui, &mut self.targets, [rx, ry, bw, 30.0], lbl, act, hi);
+                    rx += bw + 6.0;
+                }
+            }
+            my += sp_h + 10.0;
+
+            // Scrollable Local Playlist
+            let list_top = my;
+            let list_bottom = (h - 24.0).max(list_top + 40.0);
+            let view_h = list_bottom - list_top;
+            let row_h = 40.0;
+            let gap = 6.0;
+            let total_h = (self.music.tracks.len() as f32 * (row_h + gap)).max(0.0);
+            let max_scroll = (total_h - view_h).max(0.0);
+            self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
+            self.list_view = Some([list_top, list_bottom, max_scroll]);
+
+            if self.music.tracks.is_empty() {
+                ui.m3_tonal_card(content_x, list_top, content_w, 56.0, 10.0, false);
+                ui.centered_fit(
+                    Face::Regular,
+                    11.8,
+                    [content_x + 12.0, list_top + 8.0, content_w - 24.0, 40.0],
+                    my3_muted(),
+                    "No local songs yet. Tap '+ Add Songs' to pick MP3, M4A, OGG, WAV, or FLAC files from your device.",
+                );
+            } else {
+                let mut iy = list_top - self.catalog.scroll;
+                for (idx, track) in self.music.tracks.iter().enumerate() {
+                    if iy + row_h >= list_top && iy <= list_bottom {
+                        let active = self.music.current == Some(idx);
+                        let play_r = [content_x, iy, (content_w - 40.0).max(80.0), row_h];
+                        let del_r = [content_x + content_w - 34.0, iy + 5.0, 34.0, 30.0];
+                        ui.rounded(
+                            play_r[0],
+                            play_r[1],
+                            play_r[2],
+                            play_r[3],
+                            9.0,
+                            if active { my3_nav_active() } else { my3_card_bg() },
+                        );
+                        ui.border(play_r[0], play_r[1], play_r[2], play_r[3], 9.0, my3_card_border());
+                        ui.icon(
+                            if active && self.music.playing { Icon::Pause } else { Icon::Play },
+                            play_r[0] + 12.0,
+                            play_r[1] + 12.0,
+                            16.0,
+                            if active { my3_accent() } else { my3_muted() },
+                        );
+                        let prefix = format!("{}. {}", idx + 1, track.title);
+                        ui.text_clipped(
+                            if active { Face::SemiBold } else { Face::Regular },
+                            12.0,
+                            play_r[0] + 36.0,
+                            play_r[1] + 12.0,
+                            (play_r[2] - 48.0).max(40.0),
+                            my3_text(),
+                            &prefix,
+                        );
+                        if iy >= list_top - 4.0 && iy + row_h <= list_bottom + 4.0 {
+                            self.targets.push((play_r, Action::MusicPlayIndex(idx)));
+                            self.targets.push((del_r, Action::MusicRemoveIndex(idx)));
+                        }
+                        ui.rounded(del_r[0], del_r[1], del_r[2], del_r[3], 8.0, my3_cancel_bg());
+                        ui.icon(Icon::Close, del_r[0] + 10.0, del_r[1] + 8.0, 14.0, my3_text());
+                    }
+                    iy += row_h + gap;
                 }
             }
         } else if page == Page::Skins {
@@ -2416,7 +2643,7 @@ impl Launcher {
                     content_x + 64.0,
                     y + 50.0,
                     my3_accent(),
-                    "RustX Built-in • Tap for details & versions",
+                    "Vortex Built-in • Tap for details & versions",
                 );
                 if let Some(c) = ui.clip_rect(card_rect) {
                     self.targets.push((c, Action::OpenBundledProject(id)));
@@ -2808,7 +3035,7 @@ impl Launcher {
                 x + 22.0,
                 y + 24.0,
                 my3_text(),
-                "Exit RustX Launcher?",
+                "Exit Vortex Launcher?",
             );
             let bw = (width - 52.0) * 0.5;
             button(
@@ -4438,7 +4665,7 @@ impl Launcher {
             title_x,
             head_y + 1.0,
             my3_text(),
-            "RustX Launcher Update",
+            "Vortex Launcher Update",
         );
         let badge_text = format!("v{}  →  v{}", crate::updater::CURRENT_VERSION, info.version);
         let badge_w = ui.measure(Face::SemiBold, 11.8, &badge_text) + 18.0;
@@ -7190,7 +7417,7 @@ impl Launcher {
                         slug: (*id).to_owned(),
                         title: (*title).to_owned(),
                         summary: (*desc).to_owned(),
-                        author: "RustX Built-in".into(),
+                        author: "Vortex Built-in".into(),
                         downloads: 0,
                         icon: None,
                         page: String::new(),
@@ -7605,7 +7832,7 @@ impl Launcher {
                 match crate::documents::begin_control_import(game_home) {
                     Ok(()) => {
                         self.catalog.status =
-                            "Pick a control .json file — RustX Launcher will auto-detect MCPE or GoyControl and save it in the right folder."
+                            "Pick a control .json file — Vortex Launcher will auto-detect MCPE or GoyControl and save it in the right folder."
                                 .into();
                     }
                     Err(err) => {
@@ -7723,13 +7950,13 @@ impl Launcher {
             Some(Action::GameFiles) => {
                 self.catalog.status = if crate::platform::open_documents(crate::document_store::ROOT) {
                     "Game files opened. Worlds, mods, packs, shaders and reports are available here."
-                } else { "Open system Files > RustX Launcher." }.into();
+                } else { "Open system Files > Vortex Launcher." }.into();
             }
             Some(Action::WorldFiles) => {
                 let id = crate::document_store::folder_id(self.catalog.config.profile, "worlds");
                 self.catalog.status = if crate::platform::open_documents(&id) {
                     "Copy a complete world folder to back up or import. Finish copying before Play; never replace an existing world silently."
-                } else { "Open system Files > RustX Launcher > Worlds. Copy complete world folders while the game is closed." }.into();
+                } else { "Open system Files > Vortex Launcher > Worlds. Copy complete world folders while the game is closed." }.into();
             }
             Some(Action::WorkerLimit) => self.open_chooser(chooser::Kind::WorkerLimit),
             Some(Action::ChooseWorkerLimit(limit)) => {
@@ -8189,7 +8416,7 @@ impl Launcher {
                 self.catalog.status = if crate::platform::open_documents("reports") {
                     "Opened Reports folder in system Files.".into()
                 } else {
-                    "Reports are saved under RustX Launcher > Reports.".into()
+                    "Reports are saved under Vortex Launcher > Reports.".into()
                 };
             }
             Some(Action::ToggleLauncherAnimations) => {
@@ -8255,6 +8482,12 @@ impl Launcher {
             }
             Some(Action::SelectThemePreset(preset)) => {
                 self.catalog.config.theme.apply_preset(preset);
+                if preset != horizon_client::ui_theme::ThemePreset::Custom {
+                    self.catalog.config.theme.background_mode =
+                        horizon_client::ui_theme::BackgroundMode::Gradient;
+                    self.catalog.config.theme.gradient_direction =
+                        horizon_client::ui_theme::GradientDirection::Vertical;
+                }
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
@@ -8382,11 +8615,34 @@ impl Launcher {
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = "Theme reset to RustX default (Cyber Cobalt).".into();
+                self.catalog.status = "Theme reset to Vortex default (Zalith Classic).".into();
             }
             Some(Action::SkipIntro) => {
                 self.anim.intro_done = true;
                 self.anim.trigger_page_transition();
+            }
+            Some(Action::MusicPick) => self.music.pick_songs(),
+            Some(Action::MusicToggle) => self.music.toggle_pause(),
+            Some(Action::MusicNext) => self.music.next(),
+            Some(Action::MusicPrev) => self.music.prev(),
+            Some(Action::MusicStop) => self.music.stop(),
+            Some(Action::MusicSeekDelta(ms)) => self.music.seek_delta(ms),
+            Some(Action::MusicVolumeDelta(step)) => {
+                let next = (self.music.volume + step as f32 * 0.10).clamp(0.0, 1.0);
+                self.music.set_volume(next, &self.home);
+            }
+            Some(Action::MusicCycleRepeat) => self.music.cycle_repeat(&self.home),
+            Some(Action::MusicToggleShuffle) => self.music.toggle_shuffle(&self.home),
+            Some(Action::MusicPlayIndex(idx)) => self.music.play_index(idx),
+            Some(Action::MusicRemoveIndex(idx)) => self.music.remove(idx, &self.home),
+            Some(Action::MusicOpenSpotify) => self.music.open_spotify(),
+            Some(Action::MusicMediaKey(code)) => {
+                let lbl = match code {
+                    88 => "Previous",
+                    87 => "Next",
+                    _ => "Play/Pause",
+                };
+                self.music.media_key(code, lbl);
             }
             Some(Action::SetInstalledSubTab(tab)) => {
                 self.catalog.installed_sub_tab = tab;

@@ -1681,18 +1681,18 @@ pub fn draw_goy_hud(
         };
         let (fill_a, stroke_a, text_a) = if is_goy_system {
             let fa = if held {
-                (alpha * 0.80).clamp(0.45, 0.88)
+                (alpha * 0.62).clamp(0.32, 0.76)
             } else if toggled {
-                (alpha * 0.78).clamp(0.45, 0.86)
+                (alpha * 0.68).clamp(0.38, 0.82)
             } else {
-                alpha * 0.44
+                (alpha * 0.34).clamp(0.08, 0.56)
             };
             let sa = if held || toggled {
-                (alpha * 1.05).clamp(0.58, 0.98)
+                (alpha * 0.92).clamp(0.45, 0.96)
             } else {
-                (alpha * 0.62).clamp(0.16, 0.80)
+                (alpha * 0.50).clamp(0.10, 0.72)
             };
-            let ta = (alpha * 1.22).clamp(0.0, 0.97);
+            let ta = (alpha * 1.06).clamp(0.0, 0.98);
             (fa, sa, ta)
         } else {
             (alpha, alpha, alpha)
@@ -1723,7 +1723,7 @@ pub fn draw_goy_hud(
                 bw,
                 2.0,
                 1.0,
-                color::with_alpha(color::hex(0x22D3EE, 255), text_a),
+                color::with_alpha(color::hex(0x31E2D4, 255), text_a),
             );
         }
         let fg_col = color::with_alpha(text_c, text_a);
@@ -1860,13 +1860,14 @@ impl TouchUi {
         };
 
         let is_mcpe_btn = settings.control_style == ControlStyle::Mcpe;
-        let (btn_w, btn_h) = if is_mcpe_btn { (44.0, 36.0) } else { (28.0, 28.0) };
+        let (btn_w, btn_h) = if is_mcpe_btn { (44.0, 36.0) } else { (48.0, 24.0) };
+        let min_btn_y = if is_mcpe_btn { 4.0 } else { 0.0 };
         let max_btn_x = (w - btn_w - 4.0).max(4.0);
         let max_btn_y = (h - btn_h - 4.0).max(4.0);
         let btn_x = (settings.floating_menu_pos[0] * w).clamp(4.0, max_btn_x);
-        let btn_y = (settings.floating_menu_pos[1] * h).clamp(4.0, max_btn_y);
-        // Slightly expanded hit box on the tiny MJ-style gear so thumb taps stay effortless.
-        let hit_pad = if is_mcpe_btn { 0.0 } else { 5.0 };
+        let btn_y = (settings.floating_menu_pos[1] * h).clamp(min_btn_y, max_btn_y);
+        // Slightly expanded hit box on the MojoLauncher top pull-tab so thumb taps stay effortless.
+        let hit_pad = if is_mcpe_btn { 0.0 } else { 8.0 };
         let btn_rect = [
             btn_x - hit_pad,
             btn_y - hit_pad,
@@ -1879,14 +1880,15 @@ impl TouchUi {
                 match phase {
                     TouchPhase::Moved => {
                         let nx = (p[0] - offset[0]).clamp(4.0, max_btn_x);
-                        let ny = (p[1] - offset[1]).clamp(4.0, max_btn_y);
+                        let ny = (p[1] - offset[1]).clamp(min_btn_y, max_btn_y);
                         if (nx - btn_x).hypot(ny - btn_y) > 4.0 {
                             moved = true;
                         }
                         if moved {
+                            let snap_y = if !is_mcpe_btn && ny < 10.0 { 0.0 } else { ny };
                             settings.floating_menu_pos = [
                                 (nx / w.max(1.0)).clamp(0.005, (max_btn_x / w.max(1.0)).clamp(0.005, 0.98)),
-                                (ny / h.max(1.0)).clamp(0.005, (max_btn_y / h.max(1.0)).clamp(0.005, 0.94)),
+                                (snap_y / h.max(1.0)).clamp(0.0, (max_btn_y / h.max(1.0)).clamp(0.0, 0.94)),
                             ];
                         }
                         self.floating_drag = Some((drag_id, offset, moved));
@@ -2552,13 +2554,13 @@ impl TouchUi {
         let open_ease = 1.0 - (1.0 - open_t).powi(3);
 
         let _theme = crate::ui_theme::active_theme();
-        let surface_bg = color::hex(0x050912, 242);
-        let card_bg = color::hex(0x0C1526, 234);
-        let card_sel = color::hex(0x0F2B47, 246);
-        let border_c = color::hex(0x1D3350, 228);
-        let accent = color::hex(0x22D3EE, 255);
-        let accent_hi = color::hex(0x67E8F9, 255);
-        let accent_fg = color::hex(0x040A14, 255);
+        let surface_bg = color::hex(0x182022, 242);
+        let card_bg = color::hex(0x232C2F, 232);
+        let card_sel = color::hex(0x1F7281, 244);
+        let border_c = color::hex(0x36484D, 220);
+        let accent = color::hex(0x31E2D4, 255);
+        let accent_hi = color::hex(0x99F6EE, 255);
+        let accent_fg = color::hex(0x0A1617, 255);
         let text_c = color::hex(0xF4F7FB, 255);
         let muted_c = color::hex(0x94A8C2, 255);
         let danger_c = color::hex(0xEF4444, 255);
@@ -2624,36 +2626,32 @@ impl TouchUi {
                     ui.fill(dx_i, dot_y, dot_sz, dot_sz, dot_fg);
                 }
             } else if !self.floating_menu {
-                // Minimal tiny MJ/MojoLauncher-style side settings gear button
-                let btn_w = 28.0;
-                let btn_h = 28.0;
+                // Exact MojoLauncher DrawerPullButton.java style: sleek translucent black
+                // bottom-semicircle tab tucked flush against the top edge (with sharp white gear).
+                let btn_w = 48.0;
+                let btn_h = 24.0;
                 let btn_x =
                     (settings.floating_menu_pos[0] * w).clamp(4.0, (w - btn_w - 4.0).max(4.0));
                 let btn_y =
-                    (settings.floating_menu_pos[1] * h).clamp(4.0, (h - btn_h - 4.0).max(4.0));
-                let r = btn_w * 0.5;
-                ui.rounded(
-                    btn_x,
-                    btn_y,
-                    btn_w,
-                    btn_h,
-                    r,
-                    rgba(10, 14, 22, (124.0 * bubble_alpha).round() as u8),
-                );
-                ui.border(
-                    btn_x,
-                    btn_y,
-                    btn_w,
-                    btn_h,
-                    r,
-                    rgba(255, 255, 255, (128.0 * bubble_alpha).round() as u8),
-                );
+                    (settings.floating_menu_pos[1] * h).clamp(0.0, (h - btn_h - 4.0).max(4.0));
+                let docked_top = btn_y <= 2.0;
+                let tab_bg = rgba(0, 0, 0, (116.0 * bubble_alpha).round() as u8);
+                let tab_rim = rgba(255, 255, 255, (72.0 * bubble_alpha).round() as u8);
+                if docked_top {
+                    // Bottom semi-circle arch with flat top flush to the screen border
+                    ui.rounded(btn_x, btn_y - 10.0, btn_w, btn_h + 10.0, 22.0, tab_bg);
+                    ui.border(btn_x, btn_y - 10.0, btn_w, btn_h + 10.0, 22.0, tab_rim);
+                } else {
+                    ui.rounded(btn_x, btn_y, btn_w, btn_h, 12.0, tab_bg);
+                    ui.border(btn_x, btn_y, btn_w, btn_h, 12.0, tab_rim);
+                }
+                let gear_sz = 15.0;
                 ui.icon(
                     Icon::Gear,
-                    btn_x + (btn_w - 16.0) * 0.5,
-                    btn_y + (btn_h - 16.0) * 0.5,
-                    16.0,
-                    rgba(241, 245, 249, (226.0 * bubble_alpha).round() as u8),
+                    btn_x + (btn_w - gear_sz) * 0.5,
+                    btn_y + (btn_h - gear_sz) * 0.5 - if docked_top { 1.0 } else { 0.0 },
+                    gear_sz,
+                    rgba(255, 255, 255, (208.0 * bubble_alpha).round() as u8),
                 );
             }
         }
@@ -2677,7 +2675,7 @@ impl TouchUi {
         // Header
         ui.icon(Icon::Gear, dx + 12.0, dy + 14.0, 18.0, accent);
         ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Mojo Settings");
-        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Mojo Controls • RustX");
+        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Mojo Controls • Vortex");
         let close_x = dx + dw - 38.0;
         ui.rounded(close_x, dy + 8.0, 30.0, 30.0, 8.0, card_bg);
         ui.border(close_x, dy + 8.0, 30.0, 30.0, 8.0, border_c);
@@ -3299,6 +3297,61 @@ fn draw_button_icon_and_label(
                 ic_sz,
                 fg_col,
             );
+        }
+    } else if matches!(label, "▲" | "▼" | "◀" | "▶" | "◇" | "⬛") {
+        let fg_a = (fg_col >> 24) as f32 / 255.0;
+        let cx = rx + rw * 0.5;
+        let cy = ry + rh * 0.5;
+        let s = (rw.min(rh) * 0.22).clamp(5.0, 14.0);
+        let sh = rgba(0, 0, 0, (140.0 * fg_a).round() as u8);
+        match label {
+            "⬛" => {
+                ui.fill(cx - s * 0.85 + 1.0, cy - s * 0.85 + 1.0, s * 1.7, s * 1.7, sh);
+                ui.fill(cx - s * 0.85, cy - s * 0.85, s * 1.7, s * 1.7, fg_col);
+            }
+            "◇" => {
+                let steps = 8i32;
+                let t = (s * 0.22).clamp(1.6, 2.8);
+                for (ox, oy, col) in [(1.0, 1.0, sh), (0.0, 0.0, fg_col)] {
+                    for i in 0..=steps {
+                        let f = i as f32 / steps as f32;
+                        let dx = f * s;
+                        let dy = (1.0 - f) * s;
+                        ui.fill(cx + ox - dx - t * 0.5, cy + oy - dy - t * 0.5, t, t, col);
+                        ui.fill(cx + ox + dx - t * 0.5, cy + oy - dy - t * 0.5, t, t, col);
+                        ui.fill(cx + ox - dx - t * 0.5, cy + oy + dy - t * 0.5, t, t, col);
+                        ui.fill(cx + ox + dx - t * 0.5, cy + oy + dy - t * 0.5, t, t, col);
+                    }
+                }
+            }
+            "▲" | "▼" => {
+                let up = label == "▲";
+                let rows = 10i32;
+                let h_tot = s * 1.5;
+                let row_h = h_tot / rows as f32 + 0.5;
+                for (ox, oy, col) in [(0.8, 0.8, sh), (0.0, 0.0, fg_col)] {
+                    for i in 0..rows {
+                        let f = (i as f32 + 0.5) / rows as f32;
+                        let half_w = (if up { f } else { 1.0 - f }) * s * 1.05;
+                        let yy = cy + oy - h_tot * 0.5 + i as f32 * (h_tot / rows as f32);
+                        ui.fill(cx + ox - half_w, yy, (half_w * 2.0).max(1.2), row_h, col);
+                    }
+                }
+            }
+            _ => {
+                let left = label == "◀";
+                let cols = 10i32;
+                let w_tot = s * 1.5;
+                let col_w = w_tot / cols as f32 + 0.5;
+                for (ox, oy, col) in [(0.8, 0.8, sh), (0.0, 0.0, fg_col)] {
+                    for i in 0..cols {
+                        let f = (i as f32 + 0.5) / cols as f32;
+                        let half_h = (if left { f } else { 1.0 - f }) * s * 1.05;
+                        let xx = cx + ox - w_tot * 0.5 + i as f32 * (w_tot / cols as f32);
+                        ui.fill(xx, cy + oy - half_h, col_w, (half_h * 2.0).max(1.2), col);
+                    }
+                }
+            }
         }
     } else {
         let fg_a = (fg_col >> 24) as f32 / 255.0;

@@ -2330,7 +2330,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 }
                 #[cfg(target_os = "android")]
                 let version = format!(
-                    "RustX Launcher {} (Rust) · Android v1.0.2",
+                    "Vortex Launcher {} (Rust) · Android v1.0.2",
                     horizon_core::VANILLA_VERSION
                 );
                 #[cfg(not(target_os = "android"))]

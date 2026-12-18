@@ -753,13 +753,13 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("let is_2d = corners.iter().all(|v| v.depth == 0.0);", hud)
 
         # 4. Compact side-edge draggable & screen-clamped floating gear button + Send Key in drawer
-        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.955, 0.025]\n}", layout)
+        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.73, 0.0]\n}", layout)
         self.assertIn("let total_dots_w = dot_sz * 3.0 + dot_gap * 2.0;", touch_ui)
         self.assertIn('"Send Key (Keyboard / Mouse / Action)"', touch_ui)
 
         # 5. Homepage shows selected Renderer mode and downloaded version Changelogs
         self.assertIn("Renderer: {}", launcher_pages)
-        self.assertIn("CHANGELOG — MINECRAFT 26.3 • RUSTX LAUNCHER", launcher_pages)
+        self.assertIn("CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER", launcher_pages)
 
         # 6. Duplicate control preset name confirmation dialog (Save to replace or Cancel)
         self.assertIn("pub duplicate_name_confirm_open: bool,", editor)
@@ -870,7 +870,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         ui_theme_rs = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
         self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
         self.assertIn("release_launcher_caches", ui_theme_rs)
-        self.assertIn("RUSTX LAUNCHER", launcher_pages)
+        self.assertIn("VORTEX LAUNCHER", launcher_pages)
         self.assertNotIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
         self.assertIn("COMMUNITY_DISCORD_URL", launcher_pages)
 
@@ -1320,7 +1320,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         # 4. Verify Compiler Tab removed from Page::ALL navigation, while backend types remain
         self.assertIn("pub enum CompilerMode", cat_rs)
         self.assertIn("Page::Compiler => \"Compiler\"", cat_rs)
-        self.assertIn("pub const ALL: [Self; 7] =", cat_rs)
+        self.assertIn("pub const ALL: [Self; 8] =", cat_rs)
         self.assertIn("pub fn run_compiler_from_query(&mut self, home: &Path)", cat_rs)
         self.assertIn("pub fn run_compiler_on_local(&mut self, home: &Path, index: usize)", cat_rs)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
@@ -1373,7 +1373,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         # 3. Verify Jetpack Compose Material You Dashboard (Hero Split Button, 2-Column Bento Grid, Single Discord/GitHub, Stadium Nav Rail)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
         self.assertIn("ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);", lp_rs)
-        self.assertIn('"RustX Mod Engine"', lp_rs)
+        self.assertIn('"Vortex Mod Engine"', lp_rs)
         self.assertIn('"Installed Mods"', lp_rs)
         self.assertIn('"Browse Mods"', lp_rs)
         self.assertIn('"Build Native .so"', lp_rs)

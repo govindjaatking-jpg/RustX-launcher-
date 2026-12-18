@@ -104,7 +104,7 @@ pub struct Config {
     #[serde(default)]
     pub max_fps_unlocked_v3: bool,
     #[serde(default)]
-    pub zalith_theme_v1: bool,
+    pub zalith_theme_v2: bool,
     #[serde(default)]
     pub theme: horizon_client::ui_theme::LauncherThemeConfig,
 }
@@ -147,7 +147,7 @@ impl Default for Config {
             preset_edit_mode: String::new(),
             max_fps_unlocked_v2: true,
             max_fps_unlocked_v3: true,
-            zalith_theme_v1: true,
+            zalith_theme_v2: true,
             theme: horizon_client::ui_theme::LauncherThemeConfig::default(),
         }
     }
@@ -232,13 +232,15 @@ impl Config {
         }
         // One-time migration to the ZalithLauncher default theme (leaves all user settings
         // and any future manual theme choice untouched).
-        if !config.zalith_theme_v1 {
-            config.zalith_theme_v1 = true;
+        if !config.zalith_theme_v2 {
+            config.zalith_theme_v2 = true;
             if config.theme.preset != horizon_client::ui_theme::ThemePreset::Custom {
                 config
                     .theme
                     .apply_preset(horizon_client::ui_theme::ThemePreset::Zalith);
                 config.theme.background_mode = horizon_client::ui_theme::BackgroundMode::Gradient;
+                config.theme.gradient_direction =
+                    horizon_client::ui_theme::GradientDirection::Vertical;
             }
             let _ = config.save(home);
         }
@@ -419,16 +421,18 @@ pub enum Page {
     Installed,
     Settings,
     Skins,
+    Music,
 }
 impl Page {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Play,
         Self::Mods,
         Self::Packs,
         Self::Shaders,
         Self::Installed,
-        Self::Settings,
+        Self::Music,
         Self::Skins,
+        Self::Settings,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -440,6 +444,7 @@ impl Page {
             Page::Installed => "Installed",
             Page::Settings => "Settings",
             Page::Skins => "Skins",
+            Page::Music => "Music",
         }
     }
     pub fn is_catalog(self) -> bool {

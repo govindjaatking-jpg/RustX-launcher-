@@ -85,6 +85,8 @@ jobs:
   apk:
     if: github.event_name != 'workflow_dispatch' || inputs.build_apk
     needs: source
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -144,12 +146,28 @@ jobs:
         env:
           ABI: ${{ inputs.abi || 'arm64-v8a' }}
         run: |
-          mkdir dist
-          cp ".local/android/apk/$ABI/horizon-android-public.apk" "dist/RustX-Launcher-debug-$ABI.apk"
-          (cd dist && sha256sum "RustX-Launcher-debug-$ABI.apk" > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          mkdir -p dist
+          cp ".local/android/apk/$ABI/horizon-android-public.apk" "dist/Vortex launcher V1.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: rustx-launcher-debug-${{ inputs.abi || 'arm64-v8a' }}
-          path: dist/
+          name: Vortex launcher V1.apk
+          path: dist/Vortex launcher V1.apk
+          archive: false
           if-no-files-found: error
           retention-days: 14
+      - name: Publish direct APK to GitHub Release
+        if: github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          TAG="v1.0-vortex"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/Vortex launcher V1.apk#Vortex launcher V1.apk" --clobber
+          else
+            gh release create "$TAG" "dist/Vortex launcher V1.apk#Vortex launcher V1.apk" \
+              --title "Vortex launcher V1" \
+              --notes "Direct APK download for Vortex Launcher V1 (arm64-v8a, not zipped)." \
+              --prerelease --target "$TARGET_SHA"
+          fi

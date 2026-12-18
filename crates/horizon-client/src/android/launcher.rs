@@ -9,6 +9,8 @@ mod gesture;
 mod login;
 #[path = "launcher_pages.rs"]
 mod pages;
+#[path = "music.rs"]
+mod music;
 #[path = "wardrobe.rs"]
 mod wardrobe;
 use horizon_client::{
@@ -64,6 +66,7 @@ pub(super) struct Launcher {
     exit_confirmation: bool,
     login: login::Login,
     wardrobe: wardrobe::Wardrobe,
+    pub(super) music: music::MusicPlayer,
     session_worker: Option<mpsc::Receiver<std::result::Result<PreparedAccount, String>>>,
     session_ready: bool,
     prepared_session: Option<PathBuf>,
@@ -234,8 +237,10 @@ impl Launcher {
         // the account pill must have the real face instantly, not after a page visit.
         let mut wardrobe = wardrobe::Wardrobe::new(&home);
         wardrobe.open(&catalog.config.name, &catalog.config.microsoft_client_id);
+        let music = music::MusicPlayer::load(&home);
         Self {
             wardrobe,
+            music,
             home,
             controller_edges: Default::default(),
             controller_repeat: None,
@@ -390,7 +395,7 @@ impl Launcher {
             return Ok(());
         }
         let window = Arc::new(
-            events.create_window(Window::default_attributes().with_title("RustX Launcher"))?,
+            events.create_window(Window::default_attributes().with_title("Vortex Launcher"))?,
         );
         crate::display::prepare(&window)?;
         let vanilla_dir = self
@@ -1068,6 +1073,7 @@ impl ApplicationHandler for Launcher {
                         && !horizon_client::ui_theme::motion::launcher_animations_disabled()
                 })
                 || (self.catalog.page == Page::Skins && self.wardrobe.is_animating())
+                || (self.catalog.page == Page::Music && self.music.playing)
                 || self
                     .feedback
                     .is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(280))
