@@ -25,9 +25,13 @@ public final class HorizonActivity extends android.app.NativeActivity {
     private static final Object sMusicLock = new Object();
     private static android.media.MediaPlayer sMusicPlayer = null;
     private static boolean sMusicPrepared = false;
+    private static boolean sMusicPreparing = false;
+    private static boolean sMusicPausedPending = false;
     private static boolean sMusicCompleted = false;
+    private static long sMusicGen = 0L;
     private static float sMusicVolume = 0.85f;
     private static String sMusicError = "";
+    private static android.media.AudioFocusRequest sMusicFocusRequest = null;
     private static final java.util.concurrent.ConcurrentLinkedQueue<String> sPickedMusic =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
 
@@ -199,7 +203,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
     }
 
     @Override protected void onDestroy() {
-        musicReleaseLocked();
+        musicReleaseLocked(getApplicationContext());
         unregisterPlatformListeners();
         surfaceHolder = null;
         super.onDestroy();
@@ -823,23 +827,50 @@ public final class HorizonActivity extends android.app.NativeActivity {
         }, "ApkInstaller").start();
     }
 
-    private void enqueuePickedAudio(android.net.Uri uri, int flags) {
+    private static String sanitizeMusicFilename(String raw) {
+        String base = (raw == null || raw.trim().isEmpty()) ? "track.mp3" : raw.trim();
+        int slash = Math.max(base.lastIndexOf('/'), base.lastIndexOf('\\'));
+        if (slash >= 0 && slash + 1 < base.length()) {
+            base = base.substring(slash + 1);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < base.length() && sb.length() < 64; i++) {
+            char ch = base.charAt(i);
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                    || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-') {
+                sb.append(ch);
+            } else {
+                sb.append('_');
+            }
+        }
+        String cleaned = sb.toString();
+        if (cleaned.isEmpty() || cleaned.equals(".") || cleaned.equals("..")) {
+            return "track.mp3";
+        }
+        return cleaned;
+    }
+
+    private void enqueuePickedAudio(final android.net.Uri uri, final int flags) {
         if (uri == null) return;
+        final android.content.Context ctx = getApplicationContext() != null
+                ? getApplicationContext()
+                : this;
         try {
             int takeFlags = flags & android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION;
-            getContentResolver().takePersistableUriPermission(
+            ctx.getContentResolver().takePersistableUriPermission(
                     uri,
                     takeFlags != 0 ? takeFlags : android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Throwable ignored) {}
-        String name = null;
+
+        String resolvedName = null;
         android.database.Cursor cur = null;
         try {
-            cur = getContentResolver().query(
+            cur = ctx.getContentResolver().query(
                     uri,
                     new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
                     null, null, null);
             if (cur != null && cur.moveToFirst()) {
-                name = cur.getString(0);
+                resolvedName = cur.getString(0);
             }
         } catch (Throwable ignored) {
         } finally {
@@ -847,28 +878,127 @@ public final class HorizonActivity extends android.app.NativeActivity {
                 try { cur.close(); } catch (Throwable ignored) {}
             }
         }
-        if (name == null || name.trim().isEmpty()) {
+        if (resolvedName == null || resolvedName.trim().isEmpty()) {
             String last = uri.getLastPathSegment();
-            name = (last != null && !last.trim().isEmpty()) ? last : "Audio Track";
+            resolvedName = (last != null && !last.trim().isEmpty()) ? last : "Audio Track";
         }
-        name = name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
-        String uriStr = uri.toString().replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
-        sPickedMusic.offer(uriStr + "\t" + name);
+        final String displayName = resolvedName.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+
+        // Open the InputStream synchronously while the temporary SAF grant from onActivityResult is
+        // guaranteed alive, then copy into app-private files/vortex_music/ so MIUI/Android 11+ URI
+        // permission expiration can never stop playback.
+        java.io.InputStream opened = null;
+        try {
+            opened = getContentResolver().openInputStream(uri);
+        } catch (Throwable ignored) {}
+        if (opened == null) {
+            try {
+                opened = ctx.getContentResolver().openInputStream(uri);
+            } catch (Throwable err) {
+                android.util.Log.w("HorizonActivity", "openInputStream failed for picked audio", err);
+            }
+        }
+        if (opened == null) {
+            String uriStr = uri.toString().replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+            sPickedMusic.offer(uriStr + "\t" + displayName);
+            return;
+        }
+        final java.io.InputStream stream = opened;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                java.io.File dest = null;
+                boolean ok = false;
+                try {
+                    java.io.File dir = new java.io.File(ctx.getFilesDir(), "vortex_music");
+                    if (!dir.exists()) {
+                        dir.mkdirs();
+                    }
+                    String safe = sanitizeMusicFilename(displayName);
+                    dest = new java.io.File(
+                            dir,
+                            System.currentTimeMillis() + "_" + (System.nanoTime() & 0xFFFFL) + "_" + safe);
+                    long copied = 0L;
+                    final long maxBytes = 250L * 1024L * 1024L;
+                    byte[] buf = new byte[65536];
+                    try (java.io.InputStream in = stream;
+                         java.io.OutputStream out = new java.io.FileOutputStream(dest)) {
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            copied += n;
+                            if (copied > maxBytes) {
+                                throw new java.io.IOException("Audio file exceeds 250 MB limit");
+                            }
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    }
+                    if (copied > 0L) {
+                        ok = true;
+                        String localPath = dest.getAbsolutePath()
+                                .replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+                        sPickedMusic.offer(localPath + "\t" + displayName);
+                    } else {
+                        synchronized (sMusicLock) {
+                            sMusicError = "Selected audio file is empty.";
+                        }
+                    }
+                } catch (Throwable err) {
+                    android.util.Log.w("HorizonActivity", "Failed copying picked audio", err);
+                    synchronized (sMusicLock) {
+                        String msg = err.getMessage();
+                        sMusicError = (msg != null && !msg.isEmpty())
+                                ? "Could not import song: " + msg.replace('|', ' ')
+                                : "Could not import selected audio file.";
+                    }
+                } finally {
+                    try { stream.close(); } catch (Throwable ignored) {}
+                    if (!ok && dest != null) {
+                        try { dest.delete(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        }, "VortexMusicCopy").start();
     }
 
     public void musicPickSongs() {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                String[] mimeTypes = new String[]{
+                        "audio/*",
+                        "application/ogg",
+                        "application/x-ogg",
+                        "audio/mpeg",
+                        "audio/mp4",
+                        "audio/x-m4a",
+                        "audio/flac",
+                        "audio/x-wav",
+                        "audio/wav",
+                        "audio/ogg",
+                        "audio/aac",
+                        "audio/opus"
+                };
                 try {
                     android.content.Intent intent =
                             new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
                     intent.setType("audio/*");
+                    intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES, mimeTypes);
                     intent.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
                     intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                             | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                     startActivityForResult(intent, REQUEST_PICK_MUSIC);
+                    return;
+                } catch (Throwable ignored) {}
+                try {
+                    android.content.Intent fallback =
+                            new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT);
+                    fallback.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    fallback.setType("audio/*");
+                    fallback.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    fallback.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(fallback, REQUEST_PICK_MUSIC);
                 } catch (Throwable err) {
                     synchronized (sMusicLock) {
                         sMusicError = "No file picker found for audio files.";
@@ -888,16 +1018,112 @@ public final class HorizonActivity extends android.app.NativeActivity {
         return sb.toString();
     }
 
+    private static void musicRequestFocus(android.content.Context ctx) {
+        if (ctx == null || android.os.Build.VERSION.SDK_INT < 26) return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    ctx.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am == null) return;
+            android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            android.media.AudioFocusRequest req =
+                    new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(attrs)
+                            .setAcceptsDelayedFocusGain(false)
+                            .setWillPauseWhenDucked(false)
+                            .build();
+            am.requestAudioFocus(req);
+            sMusicFocusRequest = req;
+        } catch (Throwable ignored) {}
+    }
+
+    private static void musicAbandonFocus(android.content.Context ctx) {
+        if (ctx == null || sMusicFocusRequest == null || android.os.Build.VERSION.SDK_INT < 26) {
+            sMusicFocusRequest = null;
+            return;
+        }
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    ctx.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.abandonAudioFocusRequest(sMusicFocusRequest);
+            }
+        } catch (Throwable ignored) {}
+        sMusicFocusRequest = null;
+    }
+
     private static void musicReleaseLocked() {
+        musicReleaseLocked(null);
+    }
+
+    private static void musicReleaseLocked(android.content.Context ctx) {
         synchronized (sMusicLock) {
+            sMusicGen++;
             sMusicPrepared = false;
+            sMusicPreparing = false;
+            sMusicPausedPending = false;
             sMusicCompleted = false;
             if (sMusicPlayer != null) {
                 try { sMusicPlayer.stop(); } catch (Throwable ignored) {}
                 try { sMusicPlayer.release(); } catch (Throwable ignored) {}
                 sMusicPlayer = null;
             }
+            if (ctx != null) {
+                musicAbandonFocus(ctx);
+            }
         }
+    }
+
+    private static void setPlayerDataSource(
+            android.media.MediaPlayer mp,
+            android.content.Context ctx,
+            String uriStr) throws java.io.IOException {
+        if (uriStr.startsWith("/") || uriStr.startsWith("file://")) {
+            String path = uriStr.startsWith("file://")
+                    ? android.net.Uri.parse(uriStr).getPath()
+                    : uriStr;
+            if (path == null || path.isEmpty()) {
+                throw new java.io.FileNotFoundException("Empty audio path");
+            }
+            java.io.File file = new java.io.File(path);
+            if (!file.isFile() || file.length() <= 0L) {
+                throw new java.io.FileNotFoundException("Audio file not found — re-add this song");
+            }
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+                mp.setDataSource(fis.getFD());
+            }
+            return;
+        }
+        android.net.Uri uri = android.net.Uri.parse(uriStr);
+        try (android.content.res.AssetFileDescriptor afd =
+                     ctx.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            if (afd != null) {
+                if (afd.getDeclaredLength() < 0L) {
+                    mp.setDataSource(afd.getFileDescriptor());
+                } else {
+                    mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getDeclaredLength());
+                }
+                return;
+            }
+        } catch (SecurityException sec) {
+            throw sec;
+        } catch (Throwable ignored) {
+            try { mp.reset(); } catch (Throwable ignored2) {}
+        }
+        try (android.os.ParcelFileDescriptor pfd =
+                     ctx.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (pfd != null) {
+                mp.setDataSource(pfd.getFileDescriptor());
+                return;
+            }
+        } catch (SecurityException sec) {
+            throw sec;
+        } catch (Throwable ignored) {
+            try { mp.reset(); } catch (Throwable ignored2) {}
+        }
+        mp.setDataSource(ctx, uri);
     }
 
     public void musicPlay(final String uriStr) {
@@ -905,61 +1131,112 @@ public final class HorizonActivity extends android.app.NativeActivity {
         final android.content.Context ctx = getApplicationContext() != null
                 ? getApplicationContext()
                 : this;
+        try {
+            setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        } catch (Throwable ignored) {}
+        final long gen;
         synchronized (sMusicLock) {
-            musicReleaseLocked();
+            musicReleaseLocked(ctx);
             sMusicError = "";
-            try {
-                final android.media.MediaPlayer mp = new android.media.MediaPlayer();
-                mp.setAudioAttributes(new android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build());
-                mp.setDataSource(ctx, android.net.Uri.parse(uriStr));
-                mp.setVolume(sMusicVolume, sMusicVolume);
-                mp.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {
-                    @Override
-                    public void onPrepared(android.media.MediaPlayer player) {
-                        synchronized (sMusicLock) {
-                            if (sMusicPlayer != player) return;
-                            sMusicPrepared = true;
-                            player.setVolume(sMusicVolume, sMusicVolume);
-                            try { player.start(); } catch (Throwable ignored) {}
-                        }
-                    }
-                });
-                mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
-                    @Override
-                    public void onCompletion(android.media.MediaPlayer player) {
-                        synchronized (sMusicLock) {
-                            if (sMusicPlayer == player) {
-                                sMusicCompleted = true;
-                            }
-                        }
-                    }
-                });
-                mp.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
-                    @Override
-                    public boolean onError(android.media.MediaPlayer player, int what, int extra) {
-                        synchronized (sMusicLock) {
-                            if (sMusicPlayer == player) {
-                                sMusicPrepared = false;
-                                sMusicError = "Could not play audio file (code " + what + ").";
-                            }
-                        }
-                        return true;
-                    }
-                });
-                sMusicPlayer = mp;
-                mp.prepareAsync();
-            } catch (Throwable err) {
-                sMusicError = "Could not open audio file.";
-                musicReleaseLocked();
-            }
+            sMusicPreparing = true;
+            sMusicPausedPending = false;
+            gen = sMusicGen;
         }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                android.media.MediaPlayer mp = null;
+                try {
+                    mp = new android.media.MediaPlayer();
+                    final android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build();
+                    mp.setAudioAttributes(attrs);
+                    setPlayerDataSource(mp, ctx, uriStr);
+                    mp.setAudioAttributes(attrs);
+                    mp.setVolume(sMusicVolume, sMusicVolume);
+                    mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+                        @Override
+                        public void onCompletion(android.media.MediaPlayer player) {
+                            synchronized (sMusicLock) {
+                                if (sMusicPlayer == player) {
+                                    sMusicCompleted = true;
+                                }
+                            }
+                        }
+                    });
+                    mp.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
+                        @Override
+                        public boolean onError(android.media.MediaPlayer player, int what, int extra) {
+                            synchronized (sMusicLock) {
+                                if (sMusicPlayer == player) {
+                                    sMusicPrepared = false;
+                                    sMusicPreparing = false;
+                                    sMusicError = "Could not play audio (code " + what + "/" + extra + ").";
+                                }
+                            }
+                            return true;
+                        }
+                    });
+                    mp.prepare();
+                    synchronized (sMusicLock) {
+                        if (sMusicGen != gen) {
+                            try { mp.release(); } catch (Throwable ignored) {}
+                            return;
+                        }
+                        sMusicPlayer = mp;
+                        sMusicPrepared = true;
+                        sMusicPreparing = false;
+                        mp.setVolume(sMusicVolume, sMusicVolume);
+                        if (!sMusicPausedPending) {
+                            musicRequestFocus(ctx);
+                            mp.start();
+                        }
+                    }
+                } catch (Throwable err) {
+                    android.util.Log.e("HorizonActivity", "musicPlay failed for " + uriStr, err);
+                    if (mp != null) {
+                        try { mp.release(); } catch (Throwable ignored) {}
+                    }
+                    String reason;
+                    if (err instanceof SecurityException) {
+                        reason = "Permission expired — remove and re-add this song.";
+                    } else if (err instanceof java.io.FileNotFoundException) {
+                        reason = "Song file missing — remove and re-add it.";
+                    } else {
+                        String raw = err.getMessage();
+                        if (raw != null && !raw.trim().isEmpty()) {
+                            String clean = raw.trim().replace('|', ' ').replace('\n', ' ');
+                            if (clean.length() > 96) clean = clean.substring(0, 96);
+                            reason = "Could not play audio: " + clean;
+                        } else {
+                            reason = "Unsupported or unreadable audio file (" + err.getClass().getSimpleName() + ").";
+                        }
+                    }
+                    synchronized (sMusicLock) {
+                        if (sMusicGen == gen) {
+                            sMusicPrepared = false;
+                            sMusicPreparing = false;
+                            sMusicPausedPending = false;
+                            sMusicPlayer = null;
+                            sMusicError = reason;
+                        }
+                    }
+                }
+            }
+        }, "VortexMusic").start();
     }
 
     public boolean musicTogglePause() {
+        final android.content.Context ctx = getApplicationContext() != null
+                ? getApplicationContext()
+                : this;
         synchronized (sMusicLock) {
+            if (sMusicPreparing && sMusicPlayer == null) {
+                sMusicPausedPending = !sMusicPausedPending;
+                return !sMusicPausedPending;
+            }
             if (sMusicPlayer == null || !sMusicPrepared) return false;
             try {
                 if (sMusicPlayer.isPlaying()) {
@@ -967,6 +1244,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
                     return false;
                 } else {
                     sMusicCompleted = false;
+                    musicRequestFocus(ctx);
                     sMusicPlayer.start();
                     return true;
                 }
@@ -977,7 +1255,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
     }
 
     public void musicStop() {
-        musicReleaseLocked();
+        musicReleaseLocked(getApplicationContext());
     }
 
     public void musicSeek(int posMs) {
@@ -1006,7 +1284,9 @@ public final class HorizonActivity extends android.app.NativeActivity {
             int playing = 0;
             int pos = 0;
             int dur = 0;
-            if (sMusicPlayer != null && sMusicPrepared) {
+            if (sMusicPreparing && sMusicPlayer == null) {
+                playing = sMusicPausedPending ? 0 : 1;
+            } else if (sMusicPlayer != null && sMusicPrepared) {
                 try {
                     playing = sMusicPlayer.isPlaying() ? 1 : 0;
                     pos = Math.max(0, sMusicPlayer.getCurrentPosition());

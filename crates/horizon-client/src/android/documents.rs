@@ -38,6 +38,7 @@ pub struct Notice {
     pub text: String,
     pub changed: bool,
     pub kind: Option<Kind>,
+    pub control_import: bool,
 }
 #[derive(Default)]
 struct State {
@@ -100,6 +101,19 @@ fn notice(text: impl Into<String>, changed: bool) {
         text,
         changed,
         kind: None,
+        control_import: false,
+    });
+}
+
+fn control_notice(text: impl Into<String>, changed: bool) {
+    let text = text.into();
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    s.toast = Some((text.clone(), std::time::Instant::now()));
+    s.notice = Some(Notice {
+        text,
+        changed,
+        kind: None,
+        control_import: true,
     });
 }
 
@@ -111,6 +125,7 @@ fn imported(text: impl Into<String>, kind: Kind) {
         text,
         changed: true,
         kind: Some(kind),
+        control_import: false,
     });
 }
 
@@ -120,6 +135,7 @@ pub fn poll() -> Option<Notice> {
             text: "Content files changed. Reload packs to apply.".into(),
             changed: true,
             kind: None,
+            control_import: false,
         });
     }
     STATE
@@ -307,8 +323,8 @@ pub fn begin_control_import(game_home: PathBuf) -> std::result::Result<(), Strin
         picker_failed("Android document picker is unavailable");
         return Err("Android document picker is unavailable".into());
     }
-    notice(
-        "Choose a control preset (.json) — auto-detects MCPE or GoyControl",
+    control_notice(
+        "Choose a control preset (.json) — supports MojoLauncher, PojavLauncher & Vortex JSON",
         false,
     );
     Ok(())
@@ -700,7 +716,9 @@ pub extern "system" fn document_result(
         .spawn(move || {
             let result = (|| -> Result<()> {
                 let mut env = vm.attach_current_thread()?;
-                let fallback = if pending.kind == Kind::Mods {
+                let fallback = if pending.control_import {
+                    "controls.json"
+                } else if pending.kind == Kind::Mods {
                     "import.hmod"
                 } else {
                     "import.zip"
@@ -739,7 +757,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         use std::io::Read;
         set_progress(
             format!("Importing '{name}'..."),
-            "Detecting control layout (MCPE / GoyControl)...",
+            "Reading Mojo / Pojav / Vortex control layout...",
             Some(0.5),
         );
         let mut bytes = Vec::new();
@@ -749,13 +767,11 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         }
         let meta =
             horizon_client::touch::Settings::detect_and_import_preset(&request.home, &bytes, &name)?;
-        notice(
+        control_notice(
             format!(
-                "Imported {} preset '{}' into {}/{}.json",
-                meta.system.label(),
+                "Imported control preset '{}' ({} — active now!)",
                 meta.name,
-                meta.system.storage_subdir(),
-                meta.id
+                meta.system.label(),
             ),
             true,
         );

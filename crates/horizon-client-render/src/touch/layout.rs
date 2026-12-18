@@ -390,12 +390,12 @@ impl Placement {
         self.shape = self.shape.min(6);
         self.icon_id = self.icon_id.min(12);
         self.width_ratio = if self.width_ratio.is_finite() && self.width_ratio > 0.05 {
-            self.width_ratio.clamp(0.4, 3.2)
+            self.width_ratio.clamp(0.3, 6.0)
         } else {
             1.0
         };
         self.height_ratio = if self.height_ratio.is_finite() && self.height_ratio > 0.05 {
-            self.height_ratio.clamp(0.4, 3.2)
+            self.height_ratio.clamp(0.3, 4.0)
         } else {
             1.0
         };
@@ -426,7 +426,7 @@ impl Placement {
         };
         for c in &mut self.center {
             *c = if c.is_finite() {
-                c.clamp(0.025, 0.975)
+                c.clamp(0.005, 0.995)
             } else {
                 0.5
             };
@@ -529,7 +529,7 @@ fn default_mcpe_preset_desc() -> String {
     "Vanilla touch controls".into()
 }
 fn default_goy_preset_desc() -> String {
-    "MojoLauncher exact default layout (v3)".into()
+    "MojoLauncher exact default layout (v4)".into()
 }
 fn default_floating_pos() -> [f32; 2] {
     [0.73, 0.0]
@@ -678,8 +678,8 @@ impl Settings {
             ..Self::default()
         };
         for m in 0..3 {
-            let mut mv = Placement::new(0.158, 0.712, 0.41);
-            mv.opacity = 0.86;
+            let mut mv = Placement::new(0.0892, 0.8095, 0.36);
+            mv.opacity = 0.0;
             mv.visible_in_game = false;
             mv.visible_in_menu = false;
             s.layouts[m][Control::Move as usize] = mv;
@@ -727,6 +727,33 @@ impl Settings {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(Self::default_goycontrol);
         s.sanitize();
+        if s.control_style == ControlStyle::Mcpe {
+            // Migrate any legacy saved MCPE layout to the exact MojoLauncher default while
+            // preserving the player's non-layout sensitivity, gyro, and mouse preferences.
+            let old = s;
+            s = Self::default_goycontrol();
+            s.sensitivity = old.sensitivity;
+            s.sensitivity_horizontal = old.sensitivity_horizontal;
+            s.sensitivity_vertical = old.sensitivity_vertical;
+            s.invert_y = old.invert_y;
+            s.vibrate = old.vibrate;
+            s.auto_jump = old.auto_jump;
+            s.gyroscope = old.gyroscope;
+            s.gyro_sensitivity = old.gyro_sensitivity;
+            s.virtual_mouse_enabled = old.virtual_mouse_enabled;
+            s.virtual_mouse_sensitivity = old.virtual_mouse_sensitivity;
+            s.virtual_mouse_pointer_scale = old.virtual_mouse_pointer_scale;
+            s.resolution_scale_percent = old.resolution_scale_percent;
+            s.zero_latency_touch = old.zero_latency_touch;
+            s.disable_game_animations = old.disable_game_animations;
+            s.left_handed = old.left_handed;
+            s.sprint_toggle = old.sprint_toggle;
+            s.toggle_sprint = old.toggle_sprint;
+            s.attack_button_look = old.attack_button_look;
+            s.crosshair_gestures = old.crosshair_gestures;
+            s.active_goy_preset = old.active_goy_preset;
+            s.floating_menu_pos = old.floating_menu_pos;
+        }
         if is_legacy_floating_pos(s.floating_menu_pos) {
             s.floating_menu_pos = default_floating_pos();
         }
@@ -748,9 +775,10 @@ impl Settings {
             if refresh_default {
                 s.joystick_style = JoystickStyle::default();
                 s.mode = Mode::Dpad;
+                s.split_controls = true;
                 for m in 0..3 {
-                    let mut mv = Placement::new(0.158, 0.712, 0.41);
-                    mv.opacity = 0.86;
+                    let mut mv = Placement::new(0.0892, 0.8095, 0.36);
+                    mv.opacity = 0.0;
                     mv.visible_in_game = false;
                     mv.visible_in_menu = false;
                     s.layouts[m][Control::Move as usize] = mv;
@@ -900,7 +928,7 @@ impl Settings {
         } else {
             32.0
         };
-        self.custom_buttons.truncate(32);
+        self.custom_buttons.truncate(96);
         for button in &mut self.custom_buttons {
             if button.key.is_empty() {
                 button.key = "key.keyboard.unknown".into();
@@ -1573,37 +1601,79 @@ impl Settings {
         }
     }
 
-    /// Detects the control system (`MCPE` vs `GoyControl`) of an imported control JSON buffer,
-    /// saves it in the proper directory (`controls/mcpe/` or `controls/goycontrol/`), and activates it.
+    /// Detects and imports a control layout JSON buffer (supporting MojoLauncher / PojavLauncher
+    /// `mControlDataList` files as well as Vortex / Horizon `Settings` JSON), saves it under
+    /// `controls/goycontrol/`, and activates it immediately.
     pub fn detect_and_import_preset(
         game_home: &std::path::Path,
         bytes: &[u8],
         file_name: &str,
     ) -> std::result::Result<PresetMeta, String> {
-        let value: serde_json::Value = serde_json::from_slice(bytes)
+        let trimmed_bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+        let value: serde_json::Value = serde_json::from_slice(trimmed_bytes)
             .map_err(|e| format!("Invalid control JSON file: {e}"))?;
-        let mut parsed: Self = serde_json::from_value(value.clone())
-            .map_err(|e| format!("Unrecognized control preset format: {e}"))?;
-        let style = Self::detect_control_style(&value, &parsed);
+        let Some(obj) = value.as_object() else {
+            return Err("Control preset JSON must be a JSON object.".into());
+        };
+
+        let mut parsed = if let Some(mojo) = parse_mojo_pojav_preset(obj)? {
+            mojo
+        } else {
+            let looks_like_horizon = obj.contains_key("custom_buttons")
+                || obj.contains_key("layouts")
+                || obj.contains_key("control_style")
+                || obj.contains_key("preset_id")
+                || obj.contains_key("button_visibility")
+                || obj.contains_key("mode");
+            if !looks_like_horizon {
+                return Err(
+                    "Unrecognized control JSON. Pick a MojoLauncher, PojavLauncher, or Vortex control .json file."
+                        .into(),
+                );
+            }
+            let mut h: Self = serde_json::from_value(value.clone())
+                .map_err(|e| format!("Unrecognized control preset format: {e}"))?;
+            let _detected = Self::detect_control_style(&value, &h);
+            // Normalize imported layouts into the active Mojo Controls engine so they appear right away.
+            if h.control_style != ControlStyle::GoyControl {
+                h.control_style = ControlStyle::GoyControl;
+                if h.custom_buttons.is_empty() {
+                    for row in &mut h.layouts {
+                        for p in row.iter_mut() {
+                            p.use_goy_style = true;
+                        }
+                    }
+                } else {
+                    for c in Control::ALL {
+                        h.button_visibility[c as usize] = 2;
+                    }
+                    for btn in &mut h.custom_buttons {
+                        for p in &mut btn.layouts {
+                            p.use_goy_style = true;
+                        }
+                    }
+                }
+            }
+            h
+        };
+        let style = ControlStyle::GoyControl;
         Self::ensure_system_storage(game_home, style);
 
-        let stem = file_name
-            .trim()
+        let clean_fname = file_name.trim();
+        let no_ext = clean_fname
             .strip_suffix(".json")
-            .unwrap_or(file_name.trim())
+            .or_else(|| clean_fname.strip_suffix(".JSON"))
+            .unwrap_or(clean_fname);
+        let stem = no_ext
             .strip_prefix("horizon-controls-")
-            .unwrap_or(
-                file_name
-                    .trim()
-                    .strip_suffix(".json")
-                    .unwrap_or(file_name.trim()),
-            );
+            .or_else(|| no_ext.strip_prefix("vortex-controls-"))
+            .unwrap_or(no_ext);
         let raw_name = if !parsed.preset_name.trim().is_empty()
             && !parsed.preset_name.trim().eq_ignore_ascii_case("default")
         {
             parsed.preset_name.trim().to_owned()
         } else if !stem.trim().is_empty() && !stem.trim().eq_ignore_ascii_case("default") {
-            stem.trim().replace('-', " ")
+            stem.trim().replace(['-', '_'], " ")
         } else {
             format!("Imported {}", style.label())
         };
@@ -1631,16 +1701,8 @@ impl Settings {
 
         let current_touch_path = game_home.join("horizon-touch.json");
         let prev = Self::load_from(&current_touch_path);
-        parsed.active_mcpe_preset = if style == ControlStyle::Mcpe {
-            target_id.clone()
-        } else {
-            prev.active_mcpe_preset
-        };
-        parsed.active_goy_preset = if style == ControlStyle::GoyControl {
-            target_id.clone()
-        } else {
-            prev.active_goy_preset
-        };
+        parsed.active_mcpe_preset = prev.active_mcpe_preset;
+        parsed.active_goy_preset = target_id.clone();
         parsed.sanitize();
 
         let dest = Self::system_dir(game_home, style).join(format!("{target_id}.json"));
@@ -1729,16 +1791,16 @@ impl Settings {
             p.use_goy_style = true;
             p.shape = 0;
             p.opacity = opacity;
-            // Exact MojoLauncher default.json styling: sharp borderless flat dark charcoal tiles
-            // (bgColor 0x4D000000), soft translucent white press tint, accent toggle tint.
+            // Exact MojoLauncher default layout styling: sharp borderless flat dark tiles,
+            // crisp white text/glyphs, soft press tint, subtle Vortex Neon toggle highlight.
             p.button_color = 0xFF000000;
             p.on_click_color = 0xFF5A5A5A;
-            p.on_toggle_color = 0xFF81721F; // ABGR for Zalith/Mojo #1F7281 teal
+            p.on_toggle_color = 0xFF1A4D24; // ABGR for #244D1A
             p.stroke_size = 0.0;
             p.stroke_margin = 0.0;
             p.stroke_color = 0xFFFFFFFF;
             p.on_click_stroke_color = 0xFFFFFFFF;
-            p.on_toggle_stroke_color = 0xFFD4E231; // ABGR for #31E2D4 aqua-teal
+            p.on_toggle_stroke_color = 0xFF5AFF39; // ABGR for #39FF5A
             p.roundness = 0.0;
             p.stroke_roundness = 0.0;
             p.shadow_size = 0.0;
@@ -1755,28 +1817,28 @@ impl Settings {
                 layouts: [p; 3],
             }
         };
-        // Exact 1:1 MojoLauncher (app_mojo/src/main/assets/default.json) 16-button layout:
-        // flat wide top strip (Debug, Chat, ESC, Tab, Mouse + 3rd below Debug),
-        // classic 3x3 bottom-left block (PRI/▲/SEC, ◀/◇/▶, GUI/▼/Inv), and right ⬛ Jump.
+        // Exact 1:1 MojoLauncher 16-button default layout (measured from 2408x1080 screenshot):
+        // top-left flush strip (DEBUG, CHAT, KEYBOARD, TAB) + 3RD below DEBUG, top-right MOUSE,
+        // bottom-left 3x3 square block (PRI/▲/SEC, ◀/◇/▶, GUI/▼/INV), and right ⬛ Jump.
         vec![
-            make("Debug", "key.keyboard.f3", 0.068, 0.060, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
-            make("Chat", "key.keyboard.t", 0.184, 0.060, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
-            make("ESC", "key.keyboard.escape", 0.300, 0.060, 0.084, 2.15, 0.90, false, false, 0.90, true, true),
-            make("Tab", "key.keyboard.tab", 0.416, 0.060, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
-            make("3rd", "key.keyboard.f5", 0.068, 0.154, 0.084, 2.15, 0.90, false, false, 0.88, true, false),
-            make("Mouse", "mouse.virtual.toggle", 0.932, 0.060, 0.084, 2.15, 0.90, false, false, 0.92, true, true),
-            // 3x3 bottom-left MojoLauncher control block
-            make("PRI", "key.mouse.left", 0.064, 0.545, 0.146, 1.00, 1.00, true, false, 0.92, true, true),
-            make("▲", "key.keyboard.w", 0.158, 0.545, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
-            make("SEC", "key.mouse.right", 0.252, 0.545, 0.146, 1.00, 1.00, true, false, 0.92, true, true),
-            make("◀", "key.keyboard.a", 0.064, 0.712, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
-            make("◇", "key.keyboard.left.shift", 0.158, 0.712, 0.146, 1.00, 1.00, false, true, 0.92, true, false),
-            make("▶", "key.keyboard.d", 0.252, 0.712, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
-            make("GUI", "key.keyboard.f1", 0.064, 0.879, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
-            make("▼", "key.keyboard.s", 0.158, 0.879, 0.146, 1.00, 1.00, false, false, 0.92, true, false),
-            make("Inv", "key.keyboard.e", 0.252, 0.879, 0.146, 1.00, 1.00, false, false, 0.92, true, true),
-            // Bottom-right Jump square
-            make("⬛", "key.keyboard.space", 0.865, 0.712, 0.156, 1.00, 1.00, true, false, 0.92, true, false),
+            make("DEBUG", "key.keyboard.f3", 0.0470, 0.0410, 0.074, 2.58, 1.00, false, false, 0.86, true, false),
+            make("CHAT", "key.keyboard.t", 0.1380, 0.0410, 0.074, 2.58, 1.00, false, false, 0.86, true, false),
+            make("KEYBOARD", "keyboard.toggle", 0.2290, 0.0410, 0.074, 2.58, 1.00, false, false, 0.88, true, true),
+            make("TAB", "key.keyboard.tab", 0.3200, 0.0410, 0.074, 2.58, 1.00, false, false, 0.86, true, false),
+            make("3RD", "key.keyboard.f5", 0.0470, 0.1180, 0.074, 2.58, 1.00, false, false, 0.86, true, false),
+            make("MOUSE", "mouse.virtual.toggle", 0.9530, 0.0410, 0.074, 2.58, 1.00, false, false, 0.90, true, true),
+            // 3x3 bottom-left flush MojoLauncher control block
+            make("PRI", "key.mouse.left", 0.0308, 0.6840, 0.120, 1.00, 1.00, true, false, 0.88, true, true),
+            make("▲", "key.keyboard.w", 0.0892, 0.6840, 0.120, 1.00, 1.00, false, false, 0.88, true, false),
+            make("SEC", "key.mouse.right", 0.1476, 0.6840, 0.120, 1.00, 1.00, true, false, 0.88, true, true),
+            make("◀", "key.keyboard.a", 0.0308, 0.8095, 0.120, 1.00, 1.00, false, false, 0.88, true, false),
+            make("◇", "key.keyboard.left.shift", 0.0892, 0.8095, 0.120, 1.00, 1.00, false, true, 0.88, true, false),
+            make("▶", "key.keyboard.d", 0.1476, 0.8095, 0.120, 1.00, 1.00, false, false, 0.88, true, false),
+            make("GUI", "key.keyboard.f1", 0.0308, 0.9350, 0.120, 1.00, 1.00, false, false, 0.88, true, false),
+            make("▼", "key.keyboard.s", 0.0892, 0.9350, 0.120, 1.00, 1.00, false, false, 0.88, true, false),
+            make("INV", "key.keyboard.e", 0.1476, 0.9350, 0.120, 1.00, 1.00, false, false, 0.88, true, true),
+            // Bottom-right Jump square (aligned with middle D-pad row)
+            make("⬛", "key.keyboard.space", 0.9125, 0.8095, 0.120, 1.00, 1.00, true, false, 0.88, true, false),
         ]
     }
 
@@ -1843,7 +1905,11 @@ impl Settings {
                     self.custom_buttons = Self::default_goy_buttons();
                 }
                 for c in Control::ALL {
-                    self.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
+                    self.button_visibility[c as usize] = 2;
+                }
+                for m in 0..3 {
+                    self.layouts[m][Control::Move as usize].visible_in_game = false;
+                    self.layouts[m][Control::Move as usize].visible_in_menu = false;
                 }
             }
         }
@@ -2003,6 +2069,710 @@ pub fn contains([x, y, w, h]: [f32; 4], p: [f32; 2]) -> bool {
     (x..=x + w).contains(&p[0]) && (y..=y + h).contains(&p[1])
 }
 
+fn json_f32(v: &serde_json::Value) -> Option<f32> {
+    v.as_f64()
+        .map(|f| f as f32)
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f32>().ok()))
+        .filter(|f| f.is_finite())
+}
+
+fn json_color_argb(v: &serde_json::Value) -> Option<u32> {
+    match v {
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Some(i as u32)
+            } else if let Some(u) = n.as_u64() {
+                Some(u as u32)
+            } else {
+                n.as_f64().filter(|f| f.is_finite()).map(|f| f as i64 as u32)
+            }
+        }
+        serde_json::Value::String(s) => {
+            let clean = s
+                .trim()
+                .trim_start_matches('#')
+                .trim_start_matches("0x")
+                .trim_start_matches("0X");
+            let parsed = u32::from_str_radix(clean, 16).ok()?;
+            if clean.len() <= 6 {
+                Some(0xFF00_0000 | parsed)
+            } else {
+                Some(parsed)
+            }
+        }
+        _ => None,
+    }
+}
+
+fn argb_to_abgr(argb: u32) -> (u32, f32) {
+    let a = ((argb >> 24) & 0xFF) as f32 / 255.0;
+    let r = (argb >> 16) & 0xFF;
+    let g = (argb >> 8) & 0xFF;
+    let b = argb & 0xFF;
+    (0xFF00_0000 | (b << 16) | (g << 8) | r, a)
+}
+
+fn glfw_to_token(code: i32) -> Option<&'static str> {
+    match code {
+        -1 => Some("keyboard.toggle"),
+        -3 => Some("key.mouse.left"),
+        -4 => Some("key.mouse.right"),
+        -5 => Some("mouse.virtual.toggle"),
+        -6 => Some("key.mouse.middle"),
+        -7 => Some("mouse.scroll.up"),
+        -8 => Some("mouse.scroll.down"),
+        -9 => Some("key.keyboard.escape"),
+        32 => Some("key.keyboard.space"),
+        39 => Some("key.keyboard.apostrophe"),
+        44 => Some("key.keyboard.comma"),
+        45 => Some("key.keyboard.minus"),
+        46 => Some("key.keyboard.period"),
+        47 => Some("key.keyboard.slash"),
+        48 => Some("key.keyboard.0"),
+        49 => Some("key.keyboard.1"),
+        50 => Some("key.keyboard.2"),
+        51 => Some("key.keyboard.3"),
+        52 => Some("key.keyboard.4"),
+        53 => Some("key.keyboard.5"),
+        54 => Some("key.keyboard.6"),
+        55 => Some("key.keyboard.7"),
+        56 => Some("key.keyboard.8"),
+        57 => Some("key.keyboard.9"),
+        59 => Some("key.keyboard.semicolon"),
+        61 => Some("key.keyboard.equal"),
+        65 => Some("key.keyboard.a"),
+        66 => Some("key.keyboard.b"),
+        67 => Some("key.keyboard.c"),
+        68 => Some("key.keyboard.d"),
+        69 => Some("key.keyboard.e"),
+        70 => Some("key.keyboard.f"),
+        71 => Some("key.keyboard.g"),
+        72 => Some("key.keyboard.h"),
+        73 => Some("key.keyboard.i"),
+        74 => Some("key.keyboard.j"),
+        75 => Some("key.keyboard.k"),
+        76 => Some("key.keyboard.l"),
+        77 => Some("key.keyboard.m"),
+        78 => Some("key.keyboard.n"),
+        79 => Some("key.keyboard.o"),
+        80 => Some("key.keyboard.p"),
+        81 => Some("key.keyboard.q"),
+        82 => Some("key.keyboard.r"),
+        83 => Some("key.keyboard.s"),
+        84 => Some("key.keyboard.t"),
+        85 => Some("key.keyboard.u"),
+        86 => Some("key.keyboard.v"),
+        87 => Some("key.keyboard.w"),
+        88 => Some("key.keyboard.x"),
+        89 => Some("key.keyboard.y"),
+        90 => Some("key.keyboard.z"),
+        91 => Some("key.keyboard.left.bracket"),
+        92 => Some("key.keyboard.backslash"),
+        93 => Some("key.keyboard.right.bracket"),
+        96 => Some("key.keyboard.grave.accent"),
+        256 => Some("key.keyboard.escape"),
+        257 => Some("key.keyboard.enter"),
+        258 => Some("key.keyboard.tab"),
+        259 => Some("key.keyboard.backspace"),
+        260 => Some("key.keyboard.insert"),
+        261 => Some("key.keyboard.delete"),
+        262 => Some("key.keyboard.right"),
+        263 => Some("key.keyboard.left"),
+        264 => Some("key.keyboard.down"),
+        265 => Some("key.keyboard.up"),
+        266 => Some("key.keyboard.page.up"),
+        267 => Some("key.keyboard.page.down"),
+        268 => Some("key.keyboard.home"),
+        269 => Some("key.keyboard.end"),
+        280 => Some("key.keyboard.caps.lock"),
+        281 => Some("key.keyboard.scroll.lock"),
+        282 => Some("key.keyboard.num.lock"),
+        283 => Some("key.keyboard.print.screen"),
+        284 => Some("key.keyboard.pause"),
+        290 => Some("key.keyboard.f1"),
+        291 => Some("key.keyboard.f2"),
+        292 => Some("key.keyboard.f3"),
+        293 => Some("key.keyboard.f4"),
+        294 => Some("key.keyboard.f5"),
+        295 => Some("key.keyboard.f6"),
+        296 => Some("key.keyboard.f7"),
+        297 => Some("key.keyboard.f8"),
+        298 => Some("key.keyboard.f9"),
+        299 => Some("key.keyboard.f10"),
+        300 => Some("key.keyboard.f11"),
+        301 => Some("key.keyboard.f12"),
+        320 => Some("key.keyboard.keypad.0"),
+        321 => Some("key.keyboard.keypad.1"),
+        322 => Some("key.keyboard.keypad.2"),
+        323 => Some("key.keyboard.keypad.3"),
+        324 => Some("key.keyboard.keypad.4"),
+        325 => Some("key.keyboard.keypad.5"),
+        326 => Some("key.keyboard.keypad.6"),
+        327 => Some("key.keyboard.keypad.7"),
+        328 => Some("key.keyboard.keypad.8"),
+        329 => Some("key.keyboard.keypad.9"),
+        330 => Some("key.keyboard.keypad.period"),
+        331 => Some("key.keyboard.keypad.divide"),
+        332 => Some("key.keyboard.keypad.multiply"),
+        333 => Some("key.keyboard.keypad.subtract"),
+        334 => Some("key.keyboard.keypad.add"),
+        335 => Some("key.keyboard.keypad.enter"),
+        336 => Some("key.keyboard.keypad.equal"),
+        340 => Some("key.keyboard.left.shift"),
+        341 => Some("key.keyboard.left.control"),
+        342 => Some("key.keyboard.left.alt"),
+        343 => Some("key.keyboard.left.win"),
+        344 => Some("key.keyboard.right.shift"),
+        345 => Some("key.keyboard.right.control"),
+        346 => Some("key.keyboard.right.alt"),
+        347 => Some("key.keyboard.right.win"),
+        348 => Some("key.keyboard.menu"),
+        _ => None,
+    }
+}
+
+fn parse_mojo_key(v: &serde_json::Value) -> Option<String> {
+    if let Some(code) = v.as_i64() {
+        let c = i32::try_from(code).ok()?;
+        return glfw_to_token(c).map(str::to_owned);
+    }
+    if let Some(raw) = v.as_str() {
+        let s = raw.trim();
+        if s.is_empty() || s == "key.keyboard.unknown" {
+            return None;
+        }
+        if super::CustomButton::valid_token(s) {
+            return Some(s.to_owned());
+        }
+        if let Ok(code) = s.parse::<i32>() {
+            return glfw_to_token(code).map(str::to_owned);
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+enum ExprTok {
+    Num(f32),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    LParen,
+    RParen,
+    Comma,
+    Min,
+    Max,
+    Abs,
+}
+
+fn eval_mojo_expr(expr: &str, vars: &[(&str, f32)]) -> Option<f32> {
+    let mut expanded = expr.trim().to_owned();
+    if expanded.is_empty() {
+        return None;
+    }
+    for (k, v) in vars {
+        let needle = format!("${{{k}}}");
+        if expanded.contains(&needle) {
+            expanded = expanded.replace(&needle, &format!("({v})"));
+        }
+    }
+    let bytes = expanded.as_bytes();
+    let mut toks = Vec::with_capacity(32);
+    let mut p = 0usize;
+    while p < bytes.len() {
+        let b = bytes[p];
+        if b.is_ascii_whitespace() {
+            p += 1;
+            continue;
+        }
+        match b {
+            b'+' => {
+                toks.push(ExprTok::Plus);
+                p += 1;
+            }
+            b'-' => {
+                toks.push(ExprTok::Minus);
+                p += 1;
+            }
+            b'*' => {
+                toks.push(ExprTok::Star);
+                p += 1;
+            }
+            b'/' => {
+                toks.push(ExprTok::Slash);
+                p += 1;
+            }
+            b'(' => {
+                toks.push(ExprTok::LParen);
+                p += 1;
+            }
+            b')' => {
+                toks.push(ExprTok::RParen);
+                p += 1;
+            }
+            b',' => {
+                toks.push(ExprTok::Comma);
+                p += 1;
+            }
+            b'0'..=b'9' | b'.' => {
+                let start = p;
+                while p < bytes.len() && (bytes[p].is_ascii_digit() || bytes[p] == b'.') {
+                    p += 1;
+                }
+                let num = expanded[start..p].parse::<f32>().ok()?;
+                toks.push(ExprTok::Num(num));
+            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                let start = p;
+                while p < bytes.len()
+                    && (bytes[p].is_ascii_alphanumeric() || bytes[p] == b'_')
+                {
+                    p += 1;
+                }
+                let ident = expanded[start..p].to_ascii_lowercase();
+                match ident.as_str() {
+                    "min" => toks.push(ExprTok::Min),
+                    "max" => toks.push(ExprTok::Max),
+                    "abs" => toks.push(ExprTok::Abs),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+    }
+    let mut idx = 0usize;
+    let val = parse_mojo_add(&toks, &mut idx, 0)?;
+    if idx == toks.len() && val.is_finite() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+fn parse_mojo_add(toks: &[ExprTok], idx: &mut usize, depth: u8) -> Option<f32> {
+    if depth > 32 {
+        return None;
+    }
+    let mut lhs = parse_mojo_mul(toks, idx, depth + 1)?;
+    while *idx < toks.len() {
+        match toks[*idx] {
+            ExprTok::Plus => {
+                *idx += 1;
+                lhs += parse_mojo_mul(toks, idx, depth + 1)?;
+            }
+            ExprTok::Minus => {
+                *idx += 1;
+                lhs -= parse_mojo_mul(toks, idx, depth + 1)?;
+            }
+            _ => break,
+        }
+    }
+    Some(lhs)
+}
+
+fn parse_mojo_mul(toks: &[ExprTok], idx: &mut usize, depth: u8) -> Option<f32> {
+    if depth > 32 {
+        return None;
+    }
+    let mut lhs = parse_mojo_unary(toks, idx, depth + 1)?;
+    while *idx < toks.len() {
+        match toks[*idx] {
+            ExprTok::Star => {
+                *idx += 1;
+                lhs *= parse_mojo_unary(toks, idx, depth + 1)?;
+            }
+            ExprTok::Slash => {
+                *idx += 1;
+                let rhs = parse_mojo_unary(toks, idx, depth + 1)?;
+                lhs = if rhs.abs() < 1e-6 { 0.0 } else { lhs / rhs };
+            }
+            _ => break,
+        }
+    }
+    Some(lhs)
+}
+
+fn parse_mojo_unary(toks: &[ExprTok], idx: &mut usize, depth: u8) -> Option<f32> {
+    if depth > 32 || *idx >= toks.len() {
+        return None;
+    }
+    match toks[*idx] {
+        ExprTok::Plus => {
+            *idx += 1;
+            parse_mojo_unary(toks, idx, depth + 1)
+        }
+        ExprTok::Minus => {
+            *idx += 1;
+            Some(-parse_mojo_unary(toks, idx, depth + 1)?)
+        }
+        ExprTok::Num(n) => {
+            *idx += 1;
+            Some(n)
+        }
+        ExprTok::LParen => {
+            *idx += 1;
+            let v = parse_mojo_add(toks, idx, depth + 1)?;
+            if matches!(toks.get(*idx), Some(ExprTok::RParen)) {
+                *idx += 1;
+                Some(v)
+            } else {
+                None
+            }
+        }
+        ExprTok::Abs => {
+            *idx += 1;
+            if !matches!(toks.get(*idx), Some(ExprTok::LParen)) {
+                return None;
+            }
+            *idx += 1;
+            let v = parse_mojo_add(toks, idx, depth + 1)?;
+            if matches!(toks.get(*idx), Some(ExprTok::RParen)) {
+                *idx += 1;
+                Some(v.abs())
+            } else {
+                None
+            }
+        }
+        ExprTok::Min | ExprTok::Max => {
+            let is_min = matches!(toks[*idx], ExprTok::Min);
+            *idx += 1;
+            if !matches!(toks.get(*idx), Some(ExprTok::LParen)) {
+                return None;
+            }
+            *idx += 1;
+            let a = parse_mojo_add(toks, idx, depth + 1)?;
+            if !matches!(toks.get(*idx), Some(ExprTok::Comma)) {
+                return None;
+            }
+            *idx += 1;
+            let b = parse_mojo_add(toks, idx, depth + 1)?;
+            if matches!(toks.get(*idx), Some(ExprTok::RParen)) {
+                *idx += 1;
+                Some(if is_min { a.min(b) } else { a.max(b) })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn resolve_mojo_rect(
+    item: &serde_json::Map<String, serde_json::Value>,
+    ref_w: f32,
+    ref_h: f32,
+    default_dim: f32,
+) -> (f32, f32, f32, f32) {
+    let bw = item
+        .get("width")
+        .and_then(json_f32)
+        .unwrap_or(default_dim)
+        .clamp(12.0, ref_w * 0.8);
+    let bh = item
+        .get("height")
+        .and_then(json_f32)
+        .unwrap_or(default_dim)
+        .clamp(12.0, ref_h * 0.8);
+    let margin = 2.0_f32;
+    let vars = [
+        ("screen_width", ref_w),
+        ("screen_height", ref_h),
+        ("width", bw),
+        ("height", bh),
+        ("margin", margin),
+        ("preferred_scale", 1.0_f32),
+        ("dp", 1.0_f32),
+        ("left", 0.0_f32),
+        ("top", 0.0_f32),
+        ("right", (ref_w - bw - margin).max(0.0)),
+        ("bottom", (ref_h - bh - margin).max(0.0)),
+    ];
+    let left = item
+        .get("dynamicX")
+        .and_then(|v| v.as_str())
+        .and_then(|s| eval_mojo_expr(s, &vars))
+        .or_else(|| {
+            item.get("x").and_then(json_f32).map(|x| {
+                if (0.0..=1.0).contains(&x) {
+                    x * ref_w
+                } else {
+                    x
+                }
+            })
+        })
+        .unwrap_or((ref_w - bw) * 0.5);
+    let top = item
+        .get("dynamicY")
+        .and_then(|v| v.as_str())
+        .and_then(|s| eval_mojo_expr(s, &vars))
+        .or_else(|| {
+            item.get("y").and_then(json_f32).map(|y| {
+                if (0.0..=1.0).contains(&y) {
+                    y * ref_h
+                } else {
+                    y
+                }
+            })
+        })
+        .unwrap_or((ref_h - bh) * 0.5);
+    (left, top, bw, bh)
+}
+
+fn build_mojo_button(
+    item: &serde_json::Map<String, serde_json::Value>,
+    ref_w: f32,
+    ref_h: f32,
+    override_pos: Option<(f32, f32)>,
+) -> Option<super::CustomButton> {
+    let mut keys: Vec<String> = Vec::with_capacity(4);
+    let mut has_only_toggle_ctrl = false;
+    if let Some(arr) = item.get("keycodes").and_then(|v| v.as_array()) {
+        let mut saw_neg2 = false;
+        let mut saw_other = false;
+        for entry in arr {
+            if entry.as_i64() == Some(-2) {
+                saw_neg2 = true;
+                continue;
+            }
+            if let Some(tok) = parse_mojo_key(entry) {
+                saw_other = true;
+                if keys.len() < 4 && !keys.iter().any(|k| k == &tok) {
+                    keys.push(tok);
+                }
+            }
+        }
+        has_only_toggle_ctrl = saw_neg2 && !saw_other;
+    } else if let Some(single) = item.get("key").and_then(parse_mojo_key) {
+        keys.push(single);
+    }
+    if has_only_toggle_ctrl {
+        return None;
+    }
+    let name = item
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if keys.is_empty() && name.is_empty() {
+        return None;
+    }
+
+    let (mut left, mut top, bw, bh) = resolve_mojo_rect(item, ref_w, ref_h, 46.0);
+    if let Some((ox, oy)) = override_pos {
+        left = ox;
+        top = oy;
+    }
+    let cx = ((left + bw * 0.5) / ref_w).clamp(0.005, 0.995);
+    let cy = ((top + bh * 0.5) / ref_h).clamp(0.005, 0.995);
+    let size = (bh / ref_h).clamp(0.045, 0.45);
+    let width_ratio = (bw / bh.max(1.0)).clamp(0.3, 6.0);
+
+    let raw_opacity = item.get("opacity").and_then(json_f32).unwrap_or(0.85);
+    let (bg_abgr, bg_alpha) = item
+        .get("bgColor")
+        .and_then(json_color_argb)
+        .map(argb_to_abgr)
+        .unwrap_or((0xFF00_0000, 0.45));
+    let (stroke_abgr, _) = item
+        .get("strokeColor")
+        .and_then(json_color_argb)
+        .map(argb_to_abgr)
+        .unwrap_or((0xFFFF_FFFF, 1.0));
+    let stroke_w = item
+        .get("strokeWidth")
+        .and_then(json_f32)
+        .unwrap_or(0.0)
+        .clamp(0.0, 8.0);
+    let corner_pct = item
+        .get("cornerRadius")
+        .and_then(json_f32)
+        .unwrap_or(0.0)
+        .clamp(0.0, 100.0);
+    let roundness = (corner_pct * 0.5).clamp(0.0, 50.0);
+    let effective_opacity = if raw_opacity <= 0.01 {
+        0.0
+    } else if bg_alpha <= 0.02 && stroke_w > 0.0 {
+        raw_opacity.clamp(0.25, 1.0)
+    } else {
+        raw_opacity.clamp(0.18, 1.0)
+    };
+
+    let mut p = Placement::new(cx, cy, size);
+    p.width_ratio = width_ratio;
+    p.height_ratio = 1.0;
+    p.use_goy_style = true;
+    p.shape = 0;
+    p.opacity = effective_opacity;
+    p.button_color = bg_abgr;
+    p.on_click_color = 0xFF5A_5A5A;
+    p.on_toggle_color = 0xFF1A_4D24;
+    p.stroke_size = stroke_w;
+    p.stroke_margin = 0.0;
+    p.stroke_color = stroke_abgr;
+    p.on_click_stroke_color = 0xFFFF_FFFF;
+    p.on_toggle_stroke_color = 0xFF5A_FF39;
+    p.roundness = roundness;
+    p.stroke_roundness = roundness;
+    p.shadow_size = 0.0;
+    p.toggleable = item
+        .get("isToggle")
+        .or_else(|| item.get("isToggleable"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    p.passthrough = item
+        .get("passThruEnabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    p.swipeable = item
+        .get("isSwipeable")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    p.visible_in_game = item
+        .get("displayInGame")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    p.visible_in_menu = item
+        .get("displayInMenu")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    let k1 = keys
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "key.keyboard.unknown".into());
+    let k2 = keys.get(1).cloned().unwrap_or_default();
+    let k3 = keys.get(2).cloned().unwrap_or_default();
+    let k4 = keys.get(3).cloned().unwrap_or_default();
+    let label = if name.is_empty() {
+        super::custom::friendly_token_name_cow(&k1).into_owned()
+    } else {
+        name
+    };
+    Some(super::CustomButton {
+        key: k1,
+        second_key: k2,
+        third_key: k3,
+        fourth_key: k4,
+        custom_label: label,
+        always_visible: p.visible_in_menu,
+        layouts: [p; 3],
+    })
+}
+
+fn parse_mojo_pojav_preset(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> std::result::Result<Option<Settings>, String> {
+    let has_mojo_keys = obj.contains_key("mControlDataList")
+        || obj.contains_key("mDrawerDataList")
+        || obj.contains_key("mJoystickDataList");
+    if !has_mojo_keys {
+        return Ok(None);
+    }
+    let ref_w = 780.0_f32;
+    let ref_h = 360.0_f32;
+    let mut buttons: Vec<super::CustomButton> = Vec::new();
+
+    if let Some(list) = obj.get("mControlDataList").and_then(|v| v.as_array()) {
+        for entry in list {
+            if buttons.len() >= 96 {
+                break;
+            }
+            if let Some(item) = entry.as_object()
+                && let Some(btn) = build_mojo_button(item, ref_w, ref_h, None)
+            {
+                buttons.push(btn);
+            }
+        }
+    }
+
+    if let Some(drawers) = obj.get("mDrawerDataList").and_then(|v| v.as_array()) {
+        for drawer in drawers {
+            let Some(dobj) = drawer.as_object() else {
+                continue;
+            };
+            let props = dobj.get("properties").and_then(|v| v.as_object());
+            let (dl, dt, dw, dh) = props
+                .map(|p| resolve_mojo_rect(p, ref_w, ref_h, 42.0))
+                .unwrap_or((16.0, 120.0, 42.0, 42.0));
+            let orient = dobj
+                .get("orientation")
+                .and_then(|v| v.as_str())
+                .unwrap_or("RIGHT")
+                .to_ascii_uppercase();
+            if let Some(children) = dobj.get("buttonProperties").and_then(|v| v.as_array()) {
+                for (ci, child) in children.iter().enumerate() {
+                    if buttons.len() >= 96 {
+                        break;
+                    }
+                    let Some(cobj) = child.as_object() else {
+                        continue;
+                    };
+                    let step = (ci + 1) as f32;
+                    let gap = 2.0_f32;
+                    let override_pos = match orient.as_str() {
+                        "FREE" => None,
+                        "LEFT" => Some((dl - step * (dw + gap), dt)),
+                        "UP" => Some((dl, dt - step * (dh + gap))),
+                        "DOWN" => Some((dl, dt + step * (dh + gap))),
+                        _ => Some((dl + step * (dw + gap), dt)),
+                    };
+                    if let Some(btn) = build_mojo_button(cobj, ref_w, ref_h, override_pos) {
+                        buttons.push(btn);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut has_joystick = false;
+    let mut s = Settings::default_goycontrol();
+    if let Some(joys) = obj.get("mJoystickDataList").and_then(|v| v.as_array()) {
+        if let Some(jobj) = joys.iter().find_map(|v| v.as_object()) {
+            let (jl, jt, jw, jh) = resolve_mojo_rect(jobj, ref_w, ref_h, 110.0);
+            let cx = ((jl + jw * 0.5) / ref_w).clamp(0.05, 0.95);
+            let cy = ((jt + jh * 0.5) / ref_h).clamp(0.05, 0.95);
+            let sz = (jh.max(jw) / ref_h).clamp(0.18, 0.45);
+            for m in 0..3 {
+                let mut mv = Placement::new(cx, cy, sz);
+                mv.use_goy_style = true;
+                mv.opacity = jobj.get("opacity").and_then(json_f32).unwrap_or(0.85).clamp(0.0, 1.0);
+                mv.visible_in_game = jobj
+                    .get("displayInGame")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                mv.visible_in_menu = jobj
+                    .get("displayInMenu")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                s.layouts[m][Control::Move as usize] = mv;
+            }
+            s.mode = Mode::Crosshair;
+            s.dynamic_joystick = !jobj
+                .get("lockInPlace")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            s.button_visibility[Control::Move as usize] = 1;
+            has_joystick = true;
+        }
+    }
+
+    if buttons.is_empty() && !has_joystick {
+        return Err("No control buttons found in this Mojo/Pojav JSON file.".into());
+    }
+    let count = buttons.len();
+    s.custom_buttons = buttons;
+    if !has_joystick {
+        for c in Control::ALL {
+            s.button_visibility[c as usize] = 2;
+        }
+    }
+    s.preset_name = String::new();
+    s.preset_description = format!("Imported Mojo/Pojav layout ({count} buttons)");
+    Ok(Some(s))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2157,10 +2927,8 @@ mod tests {
     fn visible_in_game_and_menu_presets_and_named_profiles_roundtrip() {
         let mut settings = Settings::default();
         settings.set_control_style(ControlStyle::GoyControl);
-        // Move joystick is visible in game only
-        assert!(settings.layouts[0][Control::Move as usize].visible_in_game);
-        assert!(!settings.layouts[0][Control::Move as usize].visible_in_menu);
-        // PRI, SEC, MOUSE, INV, ESC are visible in both game and menu; JUMP, SNEAK, SPRINT are game-only
+        assert_eq!(settings.custom_buttons.len(), 16);
+        // PRI, SEC, MOUSE, INV, KEYBOARD are visible in both game and menu; DEBUG, CHAT, TAB, 3RD, GUI are game-only
         let find_btn = |lbl: &str| {
             settings
                 .custom_buttons
@@ -2168,12 +2936,12 @@ mod tests {
                 .find(|b| b.custom_label == lbl)
                 .unwrap()
         };
-        for menu_btn in ["PRI", "SEC", "MOUSE", "INV", "ESC"] {
+        for menu_btn in ["PRI", "SEC", "MOUSE", "INV", "KEYBOARD"] {
             let b = find_btn(menu_btn);
             assert!(b.layouts[0].visible_in_game, "{menu_btn} in game");
             assert!(b.layouts[0].visible_in_menu, "{menu_btn} in menu");
         }
-        for game_btn in ["JUMP", "SNEAK", "SPRINT", "SWAP", "DROP"] {
+        for game_btn in ["DEBUG", "CHAT", "TAB", "3RD", "GUI", "▲", "▼", "◀", "▶", "◇", "⬛"] {
             let b = find_btn(game_btn);
             assert!(b.layouts[0].visible_in_game, "{game_btn} in game");
             assert!(!b.layouts[0].visible_in_menu, "{game_btn} not in menu");
@@ -2186,6 +2954,33 @@ mod tests {
         assert!(listed.contains(&"my-custom-pvp".to_owned()));
         let loaded = Settings::load_profile(&tmp, "my-custom-pvp");
         assert_eq!(loaded.active_profile, "my-custom-pvp");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn imports_mojo_pojav_json_and_rejects_unrelated_json() {
+        let tmp = std::env::temp_dir().join(format!("horizon-mojo-imp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(Settings::detect_and_import_preset(&tmp, b"{}", "empty.json").is_err());
+        let sample = br#"{
+            "version": 8,
+            "scaledAt": 100.0,
+            "mControlDataList": [
+                {"name": "DEBUG", "keycodes": [292, 0, 0, 0], "dynamicX": "0", "dynamicY": "0", "width": 80, "height": 30, "opacity": 0.5, "displayInGame": true, "displayInMenu": false},
+                {"name": "KEYBOARD", "keycodes": [-1, 0, 0, 0], "dynamicX": "2 * ${width}", "dynamicY": "0", "width": 80, "height": 30, "opacity": 0.8, "displayInGame": true, "displayInMenu": true},
+                {"name": "PRI", "keycodes": [-3, 0, 0, 0], "dynamicX": "0", "dynamicY": "${screen_height} - 3 * ${height}", "width": 50, "height": 50, "passThruEnabled": true, "displayInGame": true, "displayInMenu": true},
+                {"name": "MOUSE", "keycodes": [-5, 0, 0, 0], "dynamicX": "${right}", "dynamicY": "0", "width": 80, "height": 30, "displayInGame": true, "displayInMenu": true}
+            ]
+        }"#;
+        let meta = Settings::detect_and_import_preset(&tmp, sample, "my_pvp.json").unwrap();
+        assert_eq!(meta.system, ControlStyle::GoyControl);
+        assert_eq!(meta.name, "my pvp");
+        let active = Settings::load_from(&tmp.join("horizon-touch.json"));
+        assert_eq!(active.custom_buttons.len(), 4);
+        assert_eq!(active.custom_buttons[0].key, "key.keyboard.f3");
+        assert_eq!(active.custom_buttons[1].key, "keyboard.toggle");
+        assert_eq!(active.custom_buttons[2].key, "key.mouse.left");
+        assert_eq!(active.custom_buttons[3].key, "mouse.virtual.toggle");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -834,7 +834,7 @@ class LauncherOverhaulTests(unittest.TestCase):
 
         # 2. UI layout fit & button text auto-step-down
         self.assertIn("let wb_h = 114.0;", launcher_pages)
-        self.assertIn("let studio_offset = 196.0;", launcher_pages)
+        self.assertIn("let studio_offset = if has_status { 150.0 } else { 122.0 };", launcher_pages)
         self.assertIn("let right_cta_w = if compact { 256.0 } else { 296.0 };", launcher_pages)
 
         # 3. StagingBelt crash guard & ProcessExitGuard
@@ -1438,6 +1438,76 @@ class LauncherOverhaulTests(unittest.TestCase):
         ):
             p = art_dir / name
             self.assertTrue(p.is_file() and p.stat().st_size > 1024, f"Missing artwork {p}")
+
+    def test_vortex_pass6_mojo_music_import_logo(self):
+        layout = _read_repo_file("crates/horizon-client-render/src/touch/layout.rs")
+        self.assertIn("MojoLauncher exact default layout (v4)", layout)
+        for label in (
+            '"DEBUG"',
+            '"CHAT"',
+            '"KEYBOARD"',
+            '"TAB"',
+            '"3RD"',
+            '"MOUSE"',
+            '"PRI"',
+            '"SEC"',
+            '"GUI"',
+            '"INV"',
+            '"▲"',
+            '"▼"',
+            '"◀"',
+            '"▶"',
+            '"◇"',
+            '"⬛"',
+        ):
+            self.assertIn(label, layout)
+        self.assertIn("parse_mojo_pojav_preset", layout)
+        self.assertIn("mControlDataList", layout)
+        self.assertIn("eval_mojo_expr", layout)
+        self.assertIn("glfw_to_token", layout)
+
+        custom = _read_repo_file("crates/horizon-client-render/src/touch/custom.rs")
+        self.assertIn('"keyboard.toggle"', custom)
+
+        android_input = _read_repo_file("crates/horizon-client/src/game/android_input.rs")
+        startup_menu = _read_repo_file("crates/horizon-client/src/game/startup_menu.rs")
+        self.assertIn('"keyboard.toggle"', android_input)
+        self.assertIn('"keyboard.toggle"', startup_menu)
+
+        touch_ui = _read_repo_file("crates/horizon-client/src/touch_ui.rs")
+        self.assertIn('"Toggle Keyboard"', touch_ui)
+        self.assertNotIn('("Mojo", !is_mcpe), ("MCPE", is_mcpe)', touch_ui)
+        self.assertIn('"Reset Default"', touch_ui)
+
+        lp = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
+        self.assertNotIn('"CLASSIC HUD"', lp)
+        self.assertIn("PLAYLIST  •  {}", lp)
+
+        docs = _read_repo_file("crates/horizon-client/src/android/documents.rs")
+        self.assertIn("pub control_import: bool", docs)
+        self.assertIn("control_notice(", docs)
+        launcher = _read_repo_file("crates/horizon-client/src/android/launcher.rs")
+        self.assertIn("if notice.control_import", launcher)
+        self.assertIn("self.music.poll(&self.home, false);", launcher)
+
+        activity = _read_repo_file("packaging/android/java/dev/horizon/android/HorizonActivity.java")
+        self.assertIn("vortex_music", activity)
+        self.assertIn("setPlayerDataSource", activity)
+        self.assertIn("sMusicPreparing", activity)
+        self.assertIn("musicRequestFocus", activity)
+
+        manifest = _read_repo_file("packaging/android/AndroidManifest.xml")
+        self.assertIn("com.spotify.music", manifest)
+
+        ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
+        self.assertIn("0x34E34A", ui_theme)
+        self.assertNotIn("is_glass_surface", ui_theme)
+        self.assertNotIn("sheen_h", ui_theme)
+
+        # Ensure updated Pass-6 logo icon is present & non-empty
+        root = Path(__file__).resolve().parent.parent
+        icon = root / "packaging/android/res/drawable-nodpi/launcher_icon.png"
+        self.assertTrue(icon.is_file() and icon.stat().st_size > 10_000)
 
 if __name__ == "__main__":
     unittest.main()

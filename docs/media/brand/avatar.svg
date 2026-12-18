@@ -1,24 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Vortex Launcher</title>
   <defs>
-    <radialGradient id="vg" cx="50%" cy="52%" r="54%">
-      <stop offset="0%" stop-color="#1E4B52"/>
-      <stop offset="55%" stop-color="#152124"/>
-      <stop offset="100%" stop-color="#101213"/>
+    <radialGradient id="vxBg" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#102114"/>
+      <stop offset="52%" stop-color="#090D0A"/>
+      <stop offset="100%" stop-color="#050705"/>
     </radialGradient>
-    <linearGradient id="vv" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#99F6EE"/>
-      <stop offset="50%" stop-color="#31E2D4"/>
-      <stop offset="100%" stop-color="#1F7281"/>
+    <linearGradient id="vxMetal" x1="15%" y1="10%" x2="85%" y2="92%">
+      <stop offset="0%" stop-color="#4A524E"/>
+      <stop offset="45%" stop-color="#232825"/>
+      <stop offset="100%" stop-color="#0E1210"/>
+    </linearGradient>
+    <linearGradient id="vxCore" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#B8FFC4"/>
+      <stop offset="48%" stop-color="#39FF5A"/>
+      <stop offset="100%" stop-color="#0FA832"/>
+    </linearGradient>
+    <linearGradient id="vxSwirl" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#13A834"/>
+      <stop offset="52%" stop-color="#39FF5A"/>
+      <stop offset="100%" stop-color="#B8FFC4"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#vg)"/>
-  <circle cx="32" cy="34" r="21" fill="none" stroke="#1F7281" stroke-width="3.5" stroke-dasharray="28 8 18 10" stroke-linecap="round"/>
-  <circle cx="32" cy="34" r="15.5" fill="none" stroke="#31E2D4" stroke-width="2.2" stroke-dasharray="22 9 14 7" stroke-linecap="round" opacity="0.88"/>
-  <rect x="11" y="25" width="4.5" height="4.5" rx="1" fill="#1C2833" stroke="#31E2D4" stroke-width="0.7"/>
-  <rect x="48.5" y="22" width="4.5" height="4.5" rx="1" fill="#1C2833" stroke="#31E2D4" stroke-width="0.7"/>
-  <rect x="15" y="42" width="4" height="4" rx="0.9" fill="#1C2833" stroke="#31E2D4" stroke-width="0.6"/>
-  <rect x="45" y="43" width="4" height="4" rx="0.9" fill="#1C2833" stroke="#31E2D4" stroke-width="0.6"/>
-  <path fill="#0E171D" stroke="#31E2D4" stroke-width="1.2" stroke-linejoin="round" d="M18,18 L27,18 L32,34 L37,18 L46,18 L34.5,51 L29.5,51 Z"/>
-  <path fill="url(#vv)" d="M21.2,20.5 L25.6,20.5 L32,40.5 L38.4,20.5 L42.8,20.5 L33.5,47.5 L30.5,47.5 Z"/>
+  <rect width="64" height="64" rx="14" fill="url(#vxBg)"/>
+  <ellipse cx="32.5" cy="34.5" rx="22.5" ry="12.5" transform="rotate(-22 32.5 34.5)" fill="none" stroke="#18B838" stroke-width="2.1" opacity="0.65"/>
+  <path fill="url(#vxMetal)" stroke="#6E7A73" stroke-width="0.65" stroke-linejoin="round" d="M13.5,20.5 L23.0,22.8 L32.2,49.8 L28.4,45.2 Z"/>
+  <path fill="url(#vxMetal)" stroke="#6E7A73" stroke-width="0.65" stroke-linejoin="round" d="M23.0,19.8 L30.8,22.0 L33.2,35.6 L28.6,32.2 Z"/>
+  <path fill="url(#vxMetal)" stroke="#889990" stroke-width="0.65" stroke-linejoin="round" d="M40.8,19.8 L50.5,14.8 L32.2,50.8 L34.6,34.8 Z"/>
+  <polygon points="29.6,32.4 33.4,28.8 35.8,33.2 32.6,37.8" fill="url(#vxCore)"/>
+  <path fill="none" stroke="url(#vxSwirl)" stroke-width="2.6" stroke-linecap="round" d="M16.2,39.8 C19.5,45.2 31.8,44.2 42.2,36.8 C48.4,32.4 51.4,26.8 49.4,23.2"/>
+  <path fill="none" stroke="#9DFFA9" stroke-width="1.0" stroke-linecap="round" d="M18.2,40.4 C22.5,43.8 33.0,42.4 41.8,36.0 C46.4,32.6 48.8,28.6 48.2,25.6"/>
+  <rect x="17.6" y="15.0" width="4.2" height="4.2" rx="0.6" transform="rotate(14 19.7 17.1)" fill="#18201B" stroke="#39FF5A" stroke-width="0.7"/>
+  <rect x="47.2" y="21.0" width="3.0" height="3.0" rx="0.4" transform="rotate(-12 48.7 22.5)" fill="#18201B" stroke="#39FF5A" stroke-width="0.65"/>
+  <rect x="42.4" y="38.6" width="2.4" height="2.4" rx="0.3" transform="rotate(18 43.6 39.8)" fill="#18201B" stroke="#39FF5A" stroke-width="0.55"/>
 </svg>

@@ -2373,179 +2373,221 @@ impl Launcher {
                 ui.set_clip(None);
             }
         } else if page == Page::Music {
-            let mut my = 62.0 + slide_y;
-            let header_h = 40.0;
+            let my = 62.0 + slide_y;
+            let header_h = 38.0;
             ui.icon(Icon::Music, content_x, my + 4.0, 22.0, my3_accent());
-            ui.text(Face::SemiBold, 17.0, content_x + 30.0, my + 1.0, my3_text(), "Vortex Music");
+            ui.text(Face::SemiBold, 16.5, content_x + 30.0, my + 1.0, my3_text(), "Vortex Music");
             ui.text_clipped(
                 Face::Regular,
-                10.8,
+                10.5,
                 content_x + 30.0,
-                my + 22.0,
-                (content_w - 170.0).max(80.0),
-                my3_muted(),
+                my + 21.0,
+                (content_w - 166.0).max(80.0),
+                if self.music.status.starts_with("Could not")
+                    || self.music.status.starts_with("Permission")
+                    || self.music.status.starts_with("Song file")
+                    || self.music.status.starts_with("No file")
+                    || self.music.status.starts_with("Unsupported")
+                {
+                    color::hex(0xFF6B6B, 255)
+                } else {
+                    my3_muted()
+                },
                 if self.music.status.is_empty() {
-                    "Play local MP3/OGG/WAV/M4A/FLAC songs or control Spotify in background"
+                    "Play local MP3/M4A/OGG/WAV/FLAC songs or control Spotify in background"
                 } else {
                     &self.music.status
                 },
             );
-            let add_w = (content_w * 0.28).clamp(112.0, 148.0);
+            let add_w = (content_w * 0.24).clamp(112.0, 144.0);
             button(
                 &mut ui,
                 &mut self.targets,
-                [content_x + content_w - add_w, my + 3.0, add_w, 34.0],
+                [content_x + content_w - add_w, my + 2.0, add_w, 32.0],
                 "+ Add Songs",
                 Action::MusicPick,
                 true,
             );
-            my += header_h + 10.0;
+            let body_top = my + header_h + 8.0;
+            let body_bottom = (page_h - 14.0).max(body_top + 120.0);
+            let two_col = content_w >= 540.0;
+            let col_gap = 12.0;
+            let left_x = content_x;
+            let left_w = if two_col {
+                (content_w - col_gap) * 0.54
+            } else {
+                content_w
+            };
+            let right_x = if two_col {
+                left_x + left_w + col_gap
+            } else {
+                content_x
+            };
+            let right_w = if two_col {
+                content_w - left_w - col_gap
+            } else {
+                content_w
+            };
 
             // Now Playing matte card
-            let np_h = 114.0;
-            ui.m3_tonal_card(content_x, my, content_w, np_h, 12.0, true);
-            // Animated equalizer artwork badge
-            let art_x = content_x + 14.0;
-            let art_y = my + 14.0;
-            ui.rounded(art_x, art_y, 50.0, 50.0, 10.0, my3_nav_active());
+            let mut ly = body_top;
+            let np_h = 138.0;
+            ui.m3_tonal_card(left_x, ly, left_w, np_h, 12.0, true);
+            let art_x = left_x + 12.0;
+            let art_y = ly + 12.0;
+            ui.rounded(art_x, art_y, 46.0, 46.0, 10.0, my3_nav_active());
             let eq_t = horizon_client::ui_theme::motion::ambient_time();
             for bi in 0..4usize {
-                let amp = if self.music.playing && !horizon_client::ui_theme::motion::reduced_motion() {
-                    0.30 + 0.70 * ((eq_t * (5.2 + bi as f32 * 1.4) + bi as f32 * 1.1).sin() * 0.5 + 0.5)
+                let amp = if self.music.playing
+                    && !horizon_client::ui_theme::motion::reduced_motion()
+                {
+                    0.30 + 0.70
+                        * ((eq_t * (5.2 + bi as f32 * 1.4) + bi as f32 * 1.1).sin() * 0.5 + 0.5)
                 } else {
                     0.26 + (bi % 2) as f32 * 0.12
                 };
-                let bh = 28.0 * amp;
-                let bx = art_x + 10.0 + bi as f32 * 8.0;
-                ui.rounded(bx, art_y + 39.0 - bh, 5.0, bh, 2.0, my3_accent());
+                let bh = 26.0 * amp;
+                let bx = art_x + 9.0 + bi as f32 * 7.5;
+                ui.rounded(bx, art_y + 36.0 - bh, 4.5, bh, 2.0, my3_accent());
             }
-            let title_x = art_x + 62.0;
-            let title_w = (content_w - 92.0).max(80.0);
+            let title_x = art_x + 56.0;
+            let title_w = (left_w - 82.0).max(80.0);
             let now_title = self
                 .music
                 .current_title()
                 .unwrap_or("No song playing — tap + Add Songs");
-            ui.text_clipped(Face::SemiBold, 14.0, title_x, my + 14.0, title_w, my3_text(), now_title);
+            ui.text_clipped(Face::SemiBold, 13.5, title_x, ly + 12.0, title_w, my3_text(), now_title);
             let time_txt = format!(
-                "{} / {}  •  {} track{}",
+                "{} / {}  •  {} track{}  •  Vol {:.0}%",
                 music::format_time(self.music.pos_ms),
                 music::format_time(self.music.dur_ms),
                 self.music.tracks.len(),
-                if self.music.tracks.len() == 1 { "" } else { "s" }
+                if self.music.tracks.len() == 1 { "" } else { "s" },
+                self.music.volume * 100.0
             );
-            ui.text_clipped(Face::Regular, 10.8, title_x, my + 34.0, title_w, my3_muted(), &time_txt);
+            ui.text_clipped(Face::Regular, 10.2, title_x, ly + 31.0, title_w, my3_muted(), &time_txt);
 
-            // Progress bar
-            let bar_y = my + 54.0;
-            let bar_w = title_w;
-            ui.rounded(title_x, bar_y, bar_w, 6.0, 3.0, color::with_alpha(my3_border(), 0.70));
+            let bar_y = ly + 50.0;
+            ui.rounded(title_x, bar_y, title_w, 6.0, 3.0, color::with_alpha(my3_border(), 0.70));
             let frac = if self.music.dur_ms > 0 {
                 (self.music.pos_ms as f32 / self.music.dur_ms as f32).clamp(0.0, 1.0)
             } else {
                 0.0
             };
             if frac > 0.005 {
-                ui.rounded(title_x, bar_y, (bar_w * frac).max(6.0), 6.0, 3.0, my3_accent());
+                ui.rounded(title_x, bar_y, (title_w * frac).max(6.0), 6.0, 3.0, my3_accent());
             }
 
-            // Transport controls row
-            let ctl_y = my + 72.0;
+            // Primary transport row (evenly fitted inside left_w so Play/Prev/Next never clip)
+            let row1_y = ly + 66.0;
+            let row_pad = 12.0;
+            let inner_w = (left_w - row_pad * 2.0).max(140.0);
             let play_lbl = if self.music.playing { "Pause" } else { "Play" };
-            let vol_lbl = format!("Vol {:.0}%", self.music.volume * 100.0);
+            let r1_gap = 5.0;
+            let r1_weights: [(&str, f32, Action, bool); 5] = [
+                ("Prev", 1.0, Action::MusicPrev, false),
+                ("-10s", 0.92, Action::MusicSeekDelta(-10_000), false),
+                (play_lbl, 1.35, Action::MusicToggle, true),
+                ("+10s", 0.92, Action::MusicSeekDelta(10_000), false),
+                ("Next", 1.0, Action::MusicNext, false),
+            ];
+            let r1_sum: f32 = r1_weights.iter().map(|x| x.1).sum();
+            let mut bx = left_x + row_pad;
+            for (lbl, wt, act, hi) in r1_weights {
+                let bw = (inner_w - r1_gap * 4.0) * (wt / r1_sum);
+                button(&mut ui, &mut self.targets, [bx, row1_y, bw, 28.0], lbl, act, hi);
+                bx += bw + r1_gap;
+            }
+
+            // Secondary row: Repeat, Shuffle, Vol-, Vol+
+            let row2_y = ly + 100.0;
             let rep_lbl = self.music.repeat.label();
             let shuf_lbl = if self.music.shuffle { "Shuffle: On" } else { "Shuffle" };
-            let btns: [(&str, f32, Action, bool); 9] = [
-                ("Prev", 52.0, Action::MusicPrev, false),
-                ("-10s", 46.0, Action::MusicSeekDelta(-10_000), false),
-                (play_lbl, 68.0, Action::MusicToggle, true),
-                ("+10s", 46.0, Action::MusicSeekDelta(10_000), false),
-                ("Next", 52.0, Action::MusicNext, false),
-                (rep_lbl, 86.0, Action::MusicCycleRepeat, self.music.repeat != music::RepeatMode::Off),
-                (shuf_lbl, 76.0, Action::MusicToggleShuffle, self.music.shuffle),
-                ("Vol-", 44.0, Action::MusicVolumeDelta(-1), false),
-                ("Vol+", 44.0, Action::MusicVolumeDelta(1), false),
+            let r2_weights: [(&str, f32, Action, bool); 4] = [
+                (rep_lbl, 1.35, Action::MusicCycleRepeat, self.music.repeat != music::RepeatMode::Off),
+                (shuf_lbl, 1.25, Action::MusicToggleShuffle, self.music.shuffle),
+                ("Vol -", 0.85, Action::MusicVolumeDelta(-1), false),
+                ("Vol +", 0.85, Action::MusicVolumeDelta(1), false),
             ];
-            let mut bx = content_x + 12.0;
-            let max_bx = content_x + content_w - 12.0;
-            for (lbl, bw, act, hi) in btns {
-                if bx + bw > max_bx {
-                    break;
-                }
-                button(&mut ui, &mut self.targets, [bx, ctl_y, bw, 30.0], lbl, act, hi);
-                bx += bw + 6.0;
+            let r2_sum: f32 = r2_weights.iter().map(|x| x.1).sum();
+            bx = left_x + row_pad;
+            for (lbl, wt, act, hi) in r2_weights {
+                let bw = (inner_w - r1_gap * 3.0) * (wt / r2_sum);
+                button(&mut ui, &mut self.targets, [bx, row2_y, bw, 26.0], lbl, act, hi);
+                bx += bw + r1_gap;
             }
-            if bx + 62.0 <= max_bx {
-                ui.text(Face::Medium, 10.6, bx + 4.0, ctl_y + 8.0, my3_muted(), &vol_lbl);
-            }
-            my += np_h + 10.0;
+            ly += np_h + 10.0;
 
             // Spotify & Background Media Remote Card (no DRM downloading)
-            let sp_h = if compact { 82.0 } else { 58.0 };
-            ui.m3_tonal_card(content_x, my, content_w, sp_h, 12.0, false);
+            let sp_h = 78.0;
+            ui.m3_tonal_card(left_x, ly, left_w, sp_h, 12.0, false);
             ui.text_clipped(
                 Face::SemiBold,
-                12.2,
-                content_x + 14.0,
-                my + 10.0,
-                (content_w - 280.0).max(120.0),
+                11.8,
+                left_x + 12.0,
+                ly + 9.0,
+                inner_w,
                 my3_accent(),
-                "Spotify & Background Music Remote",
+                "Spotify & Background Remote",
             );
             ui.text_clipped(
                 Face::Regular,
-                10.2,
-                content_x + 14.0,
-                my + 28.0,
-                (content_w - if compact { 28.0 } else { 290.0 }).max(120.0),
+                9.8,
+                left_x + 12.0,
+                ly + 25.0,
+                inner_w,
                 my3_muted(),
-                "Play Spotify in background (direct Spotify downloads aren't supported due to DRM).",
+                "Open Spotify to play in background (DRM prevents direct downloads).",
             );
-            let ry = if compact { my + 46.0 } else { my + 14.0 };
-            let mut rx = if compact {
-                content_x + 14.0
-            } else {
-                content_x + content_w - 274.0
-            };
-            for (lbl, bw, act, hi) in [
-                ("Open Spotify", 96.0, Action::MusicOpenSpotify, true),
-                ("<<", 42.0, Action::MusicMediaKey(88), false),
-                ("Play/||", 64.0, Action::MusicMediaKey(85), false),
-                (">>", 42.0, Action::MusicMediaKey(87), false),
-            ] {
-                if rx + bw <= content_x + content_w - 10.0 {
-                    button(&mut ui, &mut self.targets, [rx, ry, bw, 30.0], lbl, act, hi);
-                    rx += bw + 6.0;
-                }
+            let ry = ly + 42.0;
+            let sp_weights: [(&str, f32, Action, bool); 4] = [
+                ("Open Spotify", 1.55, Action::MusicOpenSpotify, true),
+                ("<<", 0.72, Action::MusicMediaKey(88), false),
+                ("Play / ||", 1.08, Action::MusicMediaKey(85), false),
+                (">>", 0.72, Action::MusicMediaKey(87), false),
+            ];
+            let sp_sum: f32 = sp_weights.iter().map(|x| x.1).sum();
+            let mut rx = left_x + row_pad;
+            for (lbl, wt, act, hi) in sp_weights {
+                let bw = (inner_w - r1_gap * 3.0) * (wt / sp_sum);
+                button(&mut ui, &mut self.targets, [rx, ry, bw, 26.0], lbl, act, hi);
+                rx += bw + r1_gap;
             }
-            my += sp_h + 10.0;
+            ly += sp_h + 10.0;
 
-            // Scrollable Local Playlist
-            let list_top = my;
-            let list_bottom = (page_h - 20.0).max(list_top + 40.0);
-            let view_h = list_bottom - list_top;
-            let row_h = 40.0;
+            // Scrollable Local Playlist (full-height right panel on landscape, stacked below on narrow)
+            let q_top = if two_col { body_top } else { ly };
+            let q_bottom = body_bottom.max(q_top + 68.0);
+            let q_hdr_h = 22.0;
+            let q_title = format!("PLAYLIST  •  {}", self.music.tracks.len());
+            ui.text(Face::SemiBold, 9.8, right_x + 2.0, q_top + 2.0, my3_muted(), &q_title);
+            let list_top = q_top + q_hdr_h;
+            let list_bottom = q_bottom;
+            let view_h = (list_bottom - list_top).max(40.0);
+            let row_h = 38.0;
             let gap = 6.0;
             let total_h = (self.music.tracks.len() as f32 * (row_h + gap)).max(0.0);
             let max_scroll = (total_h - view_h).max(0.0);
             self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
             self.list_view = Some([list_top, list_bottom, max_scroll]);
 
+            ui.set_clip(Some([right_x - 1.0, list_top, right_w + 2.0, view_h]));
             if self.music.tracks.is_empty() {
-                ui.m3_tonal_card(content_x, list_top, content_w, 56.0, 10.0, false);
+                ui.m3_tonal_card(right_x, list_top, right_w, 68.0.min(view_h), 10.0, false);
                 ui.centered_fit(
                     Face::Regular,
-                    11.8,
-                    [content_x + 12.0, list_top + 8.0, content_w - 24.0, 40.0],
+                    11.0,
+                    [right_x + 12.0, list_top + 8.0, (right_w - 24.0).max(40.0), 50.0],
                     my3_muted(),
-                    "No local songs yet. Tap '+ Add Songs' to pick MP3, M4A, OGG, WAV, or FLAC files from your device.",
+                    "No local songs yet — tap '+ Add Songs' to import MP3, M4A, OGG, WAV, or FLAC files.",
                 );
             } else {
                 let mut iy = list_top - self.catalog.scroll;
                 for (idx, track) in self.music.tracks.iter().enumerate() {
                     if iy + row_h >= list_top && iy <= list_bottom {
                         let active = self.music.current == Some(idx);
-                        let play_r = [content_x, iy, (content_w - 40.0).max(80.0), row_h];
-                        let del_r = [content_x + content_w - 34.0, iy + 5.0, 34.0, 30.0];
+                        let play_r = [right_x, iy, (right_w - 38.0).max(60.0), row_h];
+                        let del_r = [right_x + right_w - 32.0, iy + 4.0, 32.0, row_h - 8.0];
                         ui.rounded(
                             play_r[0],
                             play_r[1],
@@ -2554,34 +2596,52 @@ impl Launcher {
                             9.0,
                             if active { my3_nav_active() } else { my3_card_bg() },
                         );
-                        ui.border(play_r[0], play_r[1], play_r[2], play_r[3], 9.0, my3_card_border());
+                        ui.border(
+                            play_r[0],
+                            play_r[1],
+                            play_r[2],
+                            play_r[3],
+                            9.0,
+                            if active { my3_accent() } else { my3_card_border() },
+                        );
                         ui.icon(
-                            if active && self.music.playing { Icon::Pause } else { Icon::Play },
-                            play_r[0] + 12.0,
-                            play_r[1] + 12.0,
-                            16.0,
+                            if active && self.music.playing {
+                                Icon::Pause
+                            } else {
+                                Icon::Play
+                            },
+                            play_r[0] + 10.0,
+                            play_r[1] + 11.0,
+                            15.0,
                             if active { my3_accent() } else { my3_muted() },
                         );
                         let prefix = format!("{}. {}", idx + 1, track.title);
                         ui.text_clipped(
                             if active { Face::SemiBold } else { Face::Regular },
-                            12.0,
-                            play_r[0] + 36.0,
-                            play_r[1] + 12.0,
-                            (play_r[2] - 48.0).max(40.0),
+                            11.5,
+                            play_r[0] + 32.0,
+                            play_r[1] + 11.0,
+                            (play_r[2] - 42.0).max(32.0),
                             my3_text(),
                             &prefix,
                         );
-                        if iy >= list_top - 4.0 && iy + row_h <= list_bottom + 4.0 {
-                            self.targets.push((play_r, Action::MusicPlayIndex(idx)));
-                            self.targets.push((del_r, Action::MusicRemoveIndex(idx)));
+                        if let Some(cp) = ui.clip_rect(play_r)
+                            && cp[3] >= 12.0
+                        {
+                            self.targets.push((cp, Action::MusicPlayIndex(idx)));
+                        }
+                        if let Some(cd) = ui.clip_rect(del_r)
+                            && cd[3] >= 12.0
+                        {
+                            self.targets.push((cd, Action::MusicRemoveIndex(idx)));
                         }
                         ui.rounded(del_r[0], del_r[1], del_r[2], del_r[3], 8.0, my3_cancel_bg());
-                        ui.icon(Icon::Close, del_r[0] + 10.0, del_r[1] + 8.0, 14.0, my3_text());
+                        ui.icon(Icon::Close, del_r[0] + 9.0, del_r[1] + 8.0, 14.0, my3_text());
                     }
                     iy += row_h + gap;
                 }
             }
+            ui.set_clip(None);
         } else if page == Page::Skins {
             ui.h = page_h;
             self.wardrobe.draw(
@@ -6900,16 +6960,16 @@ impl Launcher {
                 ui.set_clip(None);
             }
             SettingsCategory::Controls => {
-                let studio_offset = 196.0;
+                let has_status = !self.catalog.status.is_empty();
+                let studio_offset = if has_status { 150.0 } else { 122.0 };
                 let count = 26;
                 let max_scroll =
                     (studio_offset + count as f32 * step_y - (list_bottom - list_top)).max(0.0);
                 self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
                 self.list_view = Some([list_top, list_bottom, max_scroll]);
 
-                let style = touch_cfg.control_style;
-                let is_mcpe = style == horizon_client::touch::ControlStyle::Mcpe;
-                let is_goy = style == horizon_client::touch::ControlStyle::GoyControl;
+                let style = horizon_client::touch::ControlStyle::GoyControl;
+                let is_goy = true;
                 let sys_name = style.label();
                 let sys_presets = horizon_client::touch::Settings::list_presets(&game_home, style);
                 let preset_label = format!(
@@ -7185,126 +7245,8 @@ impl Launcher {
                     (list_bottom - list_top).max(1.0),
                 ]));
 
-                // M3 Expressive Control Engine Hero Selector Cards
-                let picker_y = list_top - self.catalog.scroll;
-                if picker_y + 66.0 >= list_top && picker_y <= list_bottom {
-                    let half_w = (content_w - 10.0) * 0.5;
-                    for (i, (title, sub, badge, selected, action)) in [
-                        (
-                            "MCPE",
-                            "Vanilla Bedrock sprites, D-Pad & thumbstick",
-                            "CLASSIC HUD",
-                            is_mcpe,
-                            Action::SelectControlMode(horizon_client::touch::ControlStyle::Mcpe),
-                        ),
-                        (
-                            "Mojo Controls",
-                            "MojoLauncher-style HUD, D-Pad & quick drawer",
-                            "DEFAULT HUD",
-                            is_goy,
-                            Action::SelectControlMode(
-                                horizon_client::touch::ControlStyle::GoyControl,
-                            ),
-                        ),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        let rx = content_x + i as f32 * (half_w + 10.0);
-                        let rect = [rx, picker_y, half_w, 66.0];
-                        if let Some(c) = ui.clip_rect(rect) {
-                            self.targets.push((c, action));
-                        }
-                        self.list_targets.push((rect, action));
-                        ui.rounded(
-                            rx,
-                            picker_y,
-                            half_w,
-                            66.0,
-                            18.0,
-                            if selected {
-                                my3_surface()
-                            } else {
-                                my3_card_bg()
-                            },
-                        );
-                        ui.stroke_rounded(
-                            rx,
-                            picker_y,
-                            half_w,
-                            66.0,
-                            10.0,
-                            2.0,
-                            if selected {
-                                my3_accent()
-                            } else {
-                                my3_card_border()
-                            },
-                        );
-                        if selected {
-                            ui.rounded(rx + 4.0, picker_y + 12.0, 4.0, 42.0, 2.0, my3_accent());
-                        }
-                        let rad_x = rx + 16.0;
-                        let rad_y = picker_y + 23.0;
-                        ui.stroke_rounded(
-                            rad_x,
-                            rad_y,
-                            20.0,
-                            20.0,
-                            10.0,
-                            1.8,
-                            if selected { my3_accent() } else { my3_muted() },
-                        );
-                        if selected {
-                            ui.rounded(rad_x + 5.0, rad_y + 5.0, 10.0, 10.0, 5.0, my3_accent());
-                        }
-                        let chip_w = 78.0;
-                        let chip_x = rx + half_w - chip_w - 10.0;
-                        ui.rounded(
-                            chip_x,
-                            picker_y + 10.0,
-                            chip_w,
-                            20.0,
-                            10.0,
-                            if selected {
-                                my3_accent_soft()
-                            } else {
-                                my3_surface_high()
-                            },
-                        );
-                        ui.centered_fit(
-                            Face::SemiBold,
-                            11.0,
-                            [chip_x + 4.0, picker_y + 10.0, chip_w - 8.0, 22.0],
-                            if selected { my3_accent() } else { my3_muted() },
-                            if selected { "ACTIVE" } else { badge },
-                        );
-                        let text_x = rx + 44.0;
-                        let max_w = (half_w - 134.0).max(56.0);
-                        let fitted = ui.fit_text(Face::SemiBold, 14.5, title, max_w);
-                        ui.text(
-                            Face::SemiBold,
-                            14.5,
-                            text_x,
-                            picker_y + 11.0,
-                            my3_text(),
-                            &fitted,
-                        );
-                        let sub_max_w = (half_w - 54.0).max(60.0);
-                        let fitted_sub = ui.fit_text(Face::Regular, 11.5, sub, sub_max_w);
-                        ui.text(
-                            Face::Regular,
-                            11.5,
-                            text_x,
-                            picker_y + 36.0,
-                            my3_muted(),
-                            &fitted_sub,
-                        );
-                    }
-                }
-
-                // Material Design 3 Control Studio Workbench Card (Two-tier: Full-width Header + 3-Button Action Bar)
-                let wb_y = list_top + 74.0 - self.catalog.scroll;
+                // Mojo Controls Studio Workbench Card (MCPE / legacy selector removed)
+                let wb_y = list_top - self.catalog.scroll;
                 let wb_h = 114.0;
                 if wb_y + wb_h >= list_top && wb_y <= list_bottom {
                     ui.rounded(content_x, wb_y, content_w, wb_h, 10.0, my3_surface());
@@ -7382,6 +7324,29 @@ impl Launcher {
                     ] {
                         button(ui, &mut self.targets, rect, lbl, act, primary);
                         self.list_targets.push((rect, act));
+                    }
+                }
+                if has_status {
+                    let st_y = wb_y + wb_h + 6.0;
+                    if st_y + 22.0 >= list_top && st_y <= list_bottom {
+                        ui.rounded(content_x, st_y, content_w, 22.0, 6.0, my3_card_bg());
+                        ui.border(content_x, st_y, content_w, 22.0, 6.0, my3_card_border());
+                        let is_err = self.catalog.status.starts_with("Import failed")
+                            || self.catalog.status.starts_with("Could not")
+                            || self.catalog.status.starts_with("Unrecognized");
+                        ui.text_clipped(
+                            Face::Medium,
+                            10.2,
+                            content_x + 10.0,
+                            st_y + 5.0,
+                            (content_w - 20.0).max(40.0),
+                            if is_err {
+                                color::hex(0xFF6B6B, 255)
+                            } else {
+                                my3_accent()
+                            },
+                            &self.catalog.status,
+                        );
                     }
                 }
 
@@ -8088,7 +8053,8 @@ impl Launcher {
                 .into();
             }
             // Controls & Control Editor actions
-            Some(Action::SelectControlMode(style)) => {
+            Some(Action::SelectControlMode(_)) => {
+                let style = horizon_client::touch::ControlStyle::GoyControl;
                 let game_home = self.catalog.config.game_home(&self.home);
                 let mut touch = horizon_client::touch::Settings::load_from(
                     &game_home.join("horizon-touch.json"),
@@ -8260,16 +8226,12 @@ impl Launcher {
                 let game_home = self.catalog.config.game_home(&self.home);
                 horizon_client::touch::Settings::ensure_system_storage(
                     &game_home,
-                    horizon_client::touch::ControlStyle::Mcpe,
-                );
-                horizon_client::touch::Settings::ensure_system_storage(
-                    &game_home,
                     horizon_client::touch::ControlStyle::GoyControl,
                 );
                 match crate::documents::begin_control_import(game_home) {
                     Ok(()) => {
                         self.catalog.status =
-                            "Pick a control .json file — Vortex Launcher will auto-detect MCPE or GoyControl and save it in the right folder."
+                            "Pick a control .json file — supports MojoLauncher, PojavLauncher & Vortex JSON."
                                 .into();
                     }
                     Err(err) => {

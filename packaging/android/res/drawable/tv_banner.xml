@@ -1,20 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Vortex Launcher teal vortex emblem; scalable TV launcher banner. -->
+<!-- Vortex Launcher obsidian and neon-green vortex emblem; scalable TV launcher banner. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="#141819" android:pathData="M0,0h320v180h-320z" />
-    <path android:fillColor="#172A2E" android:pathData="M0,98h320v82h-320z" />
-    <path android:fillColor="#1F7281" android:fillAlpha="0.22" android:pathData="M88,24h144v132h-144z" />
-    <path android:fillColor="#31E2D4" android:fillAlpha="0.26" android:pathData="M0,97h320v2h-320z" />
-    <path android:fillColor="#00000000" android:strokeColor="#1F7281" android:strokeWidth="6"
-          android:pathData="M160,34 A56,56 0 1,0 160,146 A56,56 0 1,0 160,34 Z" />
-    <path android:fillColor="#00000000" android:strokeColor="#31E2D4" android:strokeWidth="3.5" android:strokeAlpha="0.88"
-          android:pathData="M160,46 A44,44 0 1,0 160,134 A44,44 0 1,0 160,46 Z" />
-    <path android:fillColor="#121E24" android:strokeColor="#31E2D4" android:strokeWidth="2.5"
-          android:pathData="M124,48 L146,48 L160,92 L174,48 L196,48 L166,134 L154,134 Z" />
-    <path android:fillColor="#31E2D4"
-          android:pathData="M132,54 L143,54 L160,108 L177,54 L188,54 L163.5,126 L156.5,126 Z" />
-    <path android:fillColor="#99F6EE"
-          android:pathData="M136,56 L142,56 L160,112 L178,56 L184,56 L161.5,120 L158.5,120 Z" />
+    <path android:fillColor="#060807" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#0C170F" android:pathData="M0,98h320v82h-320z" />
+    <path android:fillColor="#39FF5A" android:fillAlpha="0.14" android:pathData="M96,26h128v128h-128z" />
+    <path android:fillColor="#39FF5A" android:fillAlpha="0.28" android:pathData="M0,97h320v2h-320z" />
+    <path android:fillColor="#00000000" android:strokeColor="#18B838" android:strokeWidth="5" android:strokeAlpha="0.72"
+          android:pathData="M104,104 C112,72 186,44 218,62 C230,69 216,104 176,126 C138,146 98,128 104,104 Z" />
+    <path android:fillColor="#262C29" android:strokeColor="#76847C" android:strokeWidth="1.8"
+          android:pathData="M110,50 L138,57 L160,136 L149,122 Z" />
+    <path android:fillColor="#2B322E" android:strokeColor="#76847C" android:strokeWidth="1.8"
+          android:pathData="M138,48 L158,54 L164,92 L151,82 Z" />
+    <path android:fillColor="#222825" android:strokeColor="#92A39A" android:strokeWidth="1.8"
+          android:pathData="M186,48 L212,34 L160,139 L167,90 Z" />
+    <path android:fillColor="#39FF5A"
+          android:pathData="M153,84 L164,73 L171,86 L162,100 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#39FF5A" android:strokeWidth="6.5" android:strokeLineCap="round"
+          android:pathData="M116,108 C126,124 162,121 190,100 C208,86 216,70 210,59" />
+    <path android:fillColor="#00000000" android:strokeColor="#B8FFC4" android:strokeWidth="2.4" android:strokeLineCap="round"
+          android:pathData="M122,110 C134,120 165,116 189,98 C202,88 209,76 207,67" />
+    <path android:fillColor="#16201A" android:strokeColor="#39FF5A" android:strokeWidth="1.8"
+          android:pathData="M121,34h12v12h-12z" />
+    <path android:fillColor="#16201A" android:strokeColor="#39FF5A" android:strokeWidth="1.6"
+          android:pathData="M203,52h9v9h-9z" />
 </vector>

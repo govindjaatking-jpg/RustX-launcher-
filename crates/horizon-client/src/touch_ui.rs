@@ -1138,6 +1138,7 @@ const MOUSE_AND_ACTION_ITEMS: &[(&str, &str)] = &[
     ("Scroll Wheel Up", "mouse.scroll.up"),
     ("Scroll Wheel Down", "mouse.scroll.down"),
     ("Toggle Virtual Mouse", "mouse.virtual.toggle"),
+    ("Toggle Keyboard", "keyboard.toggle"),
     ("Mouse Look Area", "mouse.look"),
     ("Action: Attack / Mine", "action:key.attack"),
     ("Action: Use / Place", "action:key.use"),
@@ -1681,18 +1682,18 @@ pub fn draw_goy_hud(
         };
         let (fill_a, stroke_a, text_a) = if is_goy_system {
             let fa = if held {
-                (alpha * 0.62).clamp(0.32, 0.76)
+                (alpha * 0.72).clamp(0.36, 0.84)
             } else if toggled {
-                (alpha * 0.68).clamp(0.38, 0.82)
+                (alpha * 0.78).clamp(0.42, 0.88)
             } else {
-                (alpha * 0.34).clamp(0.08, 0.56)
+                (alpha * 0.54).clamp(0.10, 0.74)
             };
             let sa = if held || toggled {
                 (alpha * 0.92).clamp(0.45, 0.96)
             } else {
                 (alpha * 0.50).clamp(0.10, 0.72)
             };
-            let ta = (alpha * 1.06).clamp(0.0, 0.98);
+            let ta = (alpha * 1.18).clamp(0.0, 1.0);
             (fa, sa, ta)
         } else {
             (alpha, alpha, alpha)
@@ -1723,7 +1724,7 @@ pub fn draw_goy_hud(
                 bw,
                 2.0,
                 1.0,
-                color::with_alpha(color::hex(0x31E2D4, 255), text_a),
+                color::with_alpha(color::hex(0x39FF5A, 255), text_a),
             );
         }
         let fg_col = color::with_alpha(text_c, text_a);
@@ -2469,7 +2470,7 @@ impl TouchUi {
                 return Some(InGameMenuAction::SetControlStyle(ControlStyle::GoyControl));
             }
             if inside([cx + half + 6.0, body_y + 184.0, half, 30.0]) {
-                return Some(InGameMenuAction::SetControlStyle(ControlStyle::Mcpe));
+                return Some(InGameMenuAction::ApplyPreset("default"));
             }
             if inside([cx, body_y + 220.0, cw, 32.0]) {
                 return Some(InGameMenuAction::CycleMovementMode);
@@ -2749,15 +2750,14 @@ impl TouchUi {
         let preset_lbl = if settings.preset_name.trim().is_empty() { "Default" } else { settings.preset_name.as_str() };
         draw_action_row(&mut ui, body_y + 126.0, 36.0, Some(Icon::Folder), "Load Controls", Some(preset_lbl), None);
 
-        // Control style selector
-        ui.text(Face::SemiBold, 8.8, cx + 2.0, body_y + 170.0, muted_c, "CONTROL STYLE");
-        let is_mcpe = settings.control_style == ControlStyle::Mcpe;
+        // Control layout selector (Mojo Controls is the active layout)
+        ui.text(Face::SemiBold, 8.8, cx + 2.0, body_y + 170.0, muted_c, "CONTROL LAYOUT");
         let half = (cw - 6.0) * 0.5;
-        for (i, (lbl, sel)) in [("Mojo", !is_mcpe), ("MCPE", is_mcpe)].into_iter().enumerate() {
+        for (i, (lbl, sel)) in [("Mojo Controls", true), ("Reset Default", false)].into_iter().enumerate() {
             let rx = cx + i as f32 * (half + 6.0);
             ui.rounded(rx, body_y + 184.0, half, 30.0, 7.0, if sel { accent } else { card_bg });
             ui.border(rx, body_y + 184.0, half, 30.0, 7.0, if sel { accent_hi } else { border_c });
-            ui.centered_fit(Face::SemiBold, 10.6, [rx, body_y + 184.0, half, 30.0], if sel { accent_fg } else { text_c }, lbl);
+            ui.centered_fit(Face::SemiBold, 10.2, [rx, body_y + 184.0, half, 30.0], if sel { accent_fg } else { text_c }, lbl);
         }
         let move_lbl = match settings.mode {
             crate::touch::Mode::Dpad => "D-Pad",
@@ -3306,8 +3306,14 @@ fn draw_button_icon_and_label(
         let sh = rgba(0, 0, 0, (140.0 * fg_a).round() as u8);
         match label {
             "⬛" => {
-                ui.fill(cx - s * 0.85 + 1.0, cy - s * 0.85 + 1.0, s * 1.7, s * 1.7, sh);
-                ui.fill(cx - s * 0.85, cy - s * 0.85, s * 1.7, s * 1.7, fg_col);
+                let sq = (s * 1.75).max(8.0);
+                let sx = cx - sq * 0.5;
+                let sy = cy - sq * 0.5;
+                let inner = rgba(118, 122, 128, (215.0 * fg_a).round() as u8);
+                let rim = rgba(196, 200, 206, (235.0 * fg_a).round() as u8);
+                ui.rounded(sx + 0.8, sy + 0.8, sq, sq, 2.0, sh);
+                ui.rounded(sx, sy, sq, sq, 2.0, inner);
+                ui.stroke_rounded(sx, sy, sq, sq, 2.0, 1.5, rim);
             }
             "◇" => {
                 let steps = 8i32;
@@ -3355,18 +3361,20 @@ fn draw_button_icon_and_label(
         }
     } else {
         let fg_a = (fg_col >> 24) as f32 / 255.0;
-        let font_sz = (rh * 0.29).clamp(8.8, 13.5);
+        let font_sz = (rh * 0.36).clamp(8.4, 13.8);
+        let pad_x = if label.len() >= 7 { 2.0 } else { 3.0 };
+        let box_w = (rw - pad_x * 2.0).max(6.0);
         ui.centered_fit(
-            crate::ui_theme::Face::SemiBold,
+            crate::ui_theme::Face::Medium,
             font_sz,
-            [rx + 3.9, ry + 2.9, (rw - 6.0).max(6.0), (rh - 4.0).max(6.0)],
+            [rx + pad_x + 0.8, ry + 2.8, box_w, (rh - 4.0).max(6.0)],
             rgba(0, 0, 0, (175.0 * fg_a).round() as u8),
             label,
         );
         ui.centered_fit(
-            crate::ui_theme::Face::SemiBold,
+            crate::ui_theme::Face::Medium,
             font_sz,
-            [rx + 3.0, ry + 2.0, (rw - 6.0).max(6.0), (rh - 4.0).max(6.0)],
+            [rx + pad_x, ry + 2.0, box_w, (rh - 4.0).max(6.0)],
             fg_col,
             label,
         );
@@ -3898,8 +3906,8 @@ pub fn draw_hud_editor(
         let label = custom.label();
 
         if tc.settings.control_style == ControlStyle::GoyControl {
-            let fill_c = color::with_alpha(p.button_color, alpha);
-            let stroke_c = color::with_alpha(p.stroke_color, alpha);
+            let fill_c = color::with_alpha(p.button_color, (alpha * 0.62).clamp(0.16, 0.82));
+            let stroke_c = color::with_alpha(p.stroke_color, (alpha * 0.72).clamp(0.12, 0.90));
             let shadow_c = color::with_alpha(p.shadow_color, alpha);
             ui.goy_box(
                 rx,
@@ -3916,7 +3924,7 @@ pub fn draw_hud_editor(
                 p.shadow_size,
                 shadow_c,
             );
-            let fg_col = crate::ui_theme::color::with_alpha(text_c, alpha);
+            let fg_col = crate::ui_theme::color::with_alpha(text_c, (alpha * 1.18).clamp(0.0, 1.0));
             draw_button_icon_and_label(&mut ui, [rx, ry, rw, rh], p.icon_id, &label, fg_col);
         } else {
             let dp_to_gui = ui.batch.width / w.max(1.0);

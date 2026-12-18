@@ -181,23 +181,23 @@ impl Launcher {
         horizon_client::ui_theme::motion::set_game_animations_disabled(
             catalog.config.disable_game_animations,
         );
-        // First run: ensure independent MCPE and GoyControl storage directories exist,
-        // and initialize MCPE Controls as the default active control system on fresh installs.
+        // First run / upgrade: initialize Mojo Controls storage (`controls/goycontrol/`) and
+        // migrate any legacy MCPE or older default touch layout to the exact Mojo layout.
         let game_home = catalog.config.game_home(&home);
-        horizon_client::touch::Settings::ensure_system_storage(
-            &game_home,
-            horizon_client::touch::ControlStyle::Mcpe,
-        );
         horizon_client::touch::Settings::ensure_system_storage(
             &game_home,
             horizon_client::touch::ControlStyle::GoyControl,
         );
         let touch_file = game_home.join("horizon-touch.json");
-        if !touch_file.exists() {
-            let touch = horizon_client::touch::Settings::default_goycontrol();
-            if let Some(dir) = touch_file.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
+        let touch = horizon_client::touch::Settings::load_from(&touch_file);
+        if let Some(dir) = touch_file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let needs_write = !touch_file.exists()
+            || std::fs::read_to_string(&touch_file)
+                .map(|raw| raw.contains("\"mcpe\"") || raw.contains("default layout (v3)"))
+                .unwrap_or(true);
+        if needs_write {
             if let Err(error) = touch.save_to(&touch_file) {
                 log::warn!("Cannot write the factory touch layout: {error}");
             }
@@ -902,6 +902,7 @@ impl ApplicationHandler for Launcher {
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         if let Some(game) = &mut self.game {
+            self.music.poll(&self.home, false);
             game.about_to_wait(events);
             self.restore_launcher(events);
             return;
@@ -970,8 +971,18 @@ impl ApplicationHandler for Launcher {
             self.wardrobe.reload();
             self.catalog.status = notice.text;
             if notice.changed {
-                self.catalog.refresh(&self.home);
-                self.catalog.show_installed(notice.kind);
+                if notice.control_import {
+                    let game_home = self.catalog.config.game_home(&self.home);
+                    if let Some(tc) = &mut self.control_editor {
+                        tc.settings = horizon_client::touch::Settings::load_from(
+                            &game_home.join("horizon-touch.json"),
+                        );
+                        tc.open_editor();
+                    }
+                } else {
+                    self.catalog.refresh(&self.home);
+                    self.catalog.show_installed(notice.kind);
+                }
             }
         }
         for result in crate::gallery::poll() {

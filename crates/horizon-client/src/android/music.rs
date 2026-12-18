@@ -134,7 +134,7 @@ impl MusicPlayer {
 
         let picked = crate::platform::music_drain_picked();
         if !picked.is_empty() {
-            let was_empty = self.tracks.is_empty();
+            let first_new_idx = self.tracks.len();
             let mut added = 0usize;
             for (uri, raw_name) in picked {
                 if uri.is_empty() || self.tracks.iter().any(|t| t.uri == uri) {
@@ -151,19 +151,24 @@ impl MusicPlayer {
                 } else {
                     format!("Added {added} songs to playlist.")
                 };
-                if was_empty && self.current.is_none() {
-                    self.play_index(0);
+                if !self.playing && first_new_idx < self.tracks.len() {
+                    self.play_index(first_new_idx);
                 }
             }
         }
 
-        if self.current.is_some() || self.playing {
+        if active_page || self.current.is_some() || self.playing {
             let (playing, pos_ms, dur_ms, completed, err) = crate::platform::music_get_state();
-            self.playing = playing;
-            self.pos_ms = pos_ms;
-            self.dur_ms = dur_ms;
+            if self.current.is_some() || self.playing || playing {
+                self.playing = playing;
+                self.pos_ms = pos_ms;
+                self.dur_ms = dur_ms;
+            }
             if !err.is_empty() && self.status != err {
                 self.status = err;
+                if !playing {
+                    self.playing = false;
+                }
             }
             if completed {
                 self.on_track_completed();
@@ -209,15 +214,22 @@ impl MusicPlayer {
     }
 
     pub fn toggle_pause(&mut self) {
-        if self.current.is_none() {
+        let Some(cur) = self.current else {
             if !self.tracks.is_empty() {
                 self.play_index(0);
             } else {
                 self.status = "Tap + Add Songs to load audio files.".into();
             }
             return;
-        }
+        };
+        let was_playing = self.playing;
         self.playing = crate::platform::music_toggle_pause();
+        // If the player wasn't active yet (e.g. after Stop, an error, or an app restart),
+        // restart the selected track instead of staying stuck paused.
+        if !was_playing && !self.playing {
+            self.play_index(cur);
+            return;
+        }
         if let Some(title) = self.current_title() {
             self.status = if self.playing {
                 format!("Playing: {title}")
@@ -302,7 +314,13 @@ impl MusicPlayer {
         if idx >= self.tracks.len() {
             return;
         }
-        self.tracks.remove(idx);
+        let removed = self.tracks.remove(idx);
+        if removed.uri.starts_with('/')
+            && removed.uri.contains("/vortex_music/")
+            && !self.tracks.iter().any(|t| t.uri == removed.uri)
+        {
+            let _ = std::fs::remove_file(&removed.uri);
+        }
         match self.current {
             Some(c) if c == idx => {
                 crate::platform::music_stop();
