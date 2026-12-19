@@ -39,7 +39,11 @@ impl CustomButton {
             || crate::keybinds::mouse_button(token).is_some()
             || matches!(
                 token,
-                "mouse.scroll.up" | "mouse.scroll.down" | "mouse.virtual.toggle" | "mouse.look"
+                "mouse.scroll.up"
+                    | "mouse.scroll.down"
+                    | "mouse.virtual.toggle"
+                    | "mouse.look"
+                    | "keyboard.toggle"
             )
             || token
                 .strip_prefix("action:")
@@ -223,6 +227,7 @@ pub fn friendly_token_name_cow(token: &str) -> std::borrow::Cow<'static, str> {
         "mouse.scroll.down" => Cow::Borrowed("Wheel Down"),
         "mouse.virtual.toggle" => Cow::Borrowed("Virtual Mouse"),
         "mouse.look" => Cow::Borrowed("Mouse Look"),
+        "keyboard.toggle" => Cow::Borrowed("Keyboard"),
         _ => {
             if let Some(name) = token.strip_prefix("action:") {
                 let tr = crate::text::Text::translate(name, &[]).plain();
@@ -472,7 +477,7 @@ impl TouchControls {
         self.clicked = true;
         self.custom_swipe_btn.insert(id, index);
 
-        if placement.toggleable && key != "mouse.virtual.toggle" {
+        if placement.toggleable && key != "mouse.virtual.toggle" && key != "keyboard.toggle" {
             // Track toggle latch strictly by button index so toggling Button A never
             // toggles or lights up Button B even if both bind the same key/action.
             let was_latched = self.latched_custom_buttons.contains(&index);

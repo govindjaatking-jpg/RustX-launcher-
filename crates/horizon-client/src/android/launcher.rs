@@ -9,6 +9,10 @@ mod gesture;
 mod login;
 #[path = "launcher_pages.rs"]
 mod pages;
+#[path = "artwork.rs"]
+mod artwork;
+#[path = "music.rs"]
+mod music;
 #[path = "wardrobe.rs"]
 mod wardrobe;
 use horizon_client::{
@@ -64,6 +68,7 @@ pub(super) struct Launcher {
     exit_confirmation: bool,
     login: login::Login,
     wardrobe: wardrobe::Wardrobe,
+    pub(super) music: music::MusicPlayer,
     session_worker: Option<mpsc::Receiver<std::result::Result<PreparedAccount, String>>>,
     session_ready: bool,
     prepared_session: Option<PathBuf>,
@@ -176,23 +181,23 @@ impl Launcher {
         horizon_client::ui_theme::motion::set_game_animations_disabled(
             catalog.config.disable_game_animations,
         );
-        // First run: ensure independent MCPE and GoyControl storage directories exist,
-        // and initialize MCPE Controls as the default active control system on fresh installs.
+        // First run / upgrade: initialize Mojo Controls storage (`controls/goycontrol/`) and
+        // migrate any legacy MCPE or older default touch layout to the exact Mojo layout.
         let game_home = catalog.config.game_home(&home);
-        horizon_client::touch::Settings::ensure_system_storage(
-            &game_home,
-            horizon_client::touch::ControlStyle::Mcpe,
-        );
         horizon_client::touch::Settings::ensure_system_storage(
             &game_home,
             horizon_client::touch::ControlStyle::GoyControl,
         );
         let touch_file = game_home.join("horizon-touch.json");
-        if !touch_file.exists() {
-            let touch = horizon_client::touch::Settings::default_mcpe();
-            if let Some(dir) = touch_file.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
+        let touch = horizon_client::touch::Settings::load_from(&touch_file);
+        if let Some(dir) = touch_file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let needs_write = !touch_file.exists()
+            || std::fs::read_to_string(&touch_file)
+                .map(|raw| raw.contains("\"mcpe\"") || raw.contains("default layout (v3)"))
+                .unwrap_or(true);
+        if needs_write {
             if let Err(error) = touch.save_to(&touch_file) {
                 log::warn!("Cannot write the factory touch layout: {error}");
             }
@@ -234,8 +239,10 @@ impl Launcher {
         // the account pill must have the real face instantly, not after a page visit.
         let mut wardrobe = wardrobe::Wardrobe::new(&home);
         wardrobe.open(&catalog.config.name, &catalog.config.microsoft_client_id);
+        let music = music::MusicPlayer::load(&home);
         Self {
             wardrobe,
+            music,
             home,
             controller_edges: Default::default(),
             controller_repeat: None,
@@ -390,7 +397,7 @@ impl Launcher {
             return Ok(());
         }
         let window = Arc::new(
-            events.create_window(Window::default_attributes().with_title("Horizon Android"))?,
+            events.create_window(Window::default_attributes().with_title("Vortex Launcher"))?,
         );
         crate::display::prepare(&window)?;
         let vanilla_dir = self
@@ -459,7 +466,12 @@ impl Launcher {
             self.anim.intro_done = true;
             return;
         }
-        if self.diagnostics_modal_open {
+        if self.catalog.new_instance_open {
+            self.catalog.new_instance_open = false;
+            self.catalog.editing = None;
+        } else if self.catalog.news_modal_open {
+            self.catalog.news_modal_open = false;
+        } else if self.diagnostics_modal_open {
             self.diagnostics_modal_open = false;
         } else if self.exit_confirmation {
             self.exit_confirmation = false;
@@ -527,7 +539,9 @@ impl Launcher {
             if !self.launching {
                 self.launching = true;
                 self.error = None;
-                self.catalog.status = "Launching Minecraft 26.3...".into();
+                self.catalog.config.touch_active_instance_played(&self.home);
+                let active_name = self.catalog.config.active_instance().name;
+                self.catalog.status = format!("Launching {active_name} (Minecraft 26.3)...");
                 let game_home = self.catalog.config.game_home(&self.home);
                 if !self.session_ready && crate::account::Accounts::load().selected().is_some() {
                     let id = self.catalog.config.microsoft_client_id.clone();
@@ -888,6 +902,7 @@ impl ApplicationHandler for Launcher {
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         if let Some(game) = &mut self.game {
+            self.music.poll(&self.home, false);
             game.about_to_wait(events);
             self.restore_launcher(events);
             return;
@@ -956,8 +971,18 @@ impl ApplicationHandler for Launcher {
             self.wardrobe.reload();
             self.catalog.status = notice.text;
             if notice.changed {
-                self.catalog.refresh(&self.home);
-                self.catalog.show_installed(notice.kind);
+                if notice.control_import {
+                    let game_home = self.catalog.config.game_home(&self.home);
+                    if let Some(tc) = &mut self.control_editor {
+                        tc.settings = horizon_client::touch::Settings::load_from(
+                            &game_home.join("horizon-touch.json"),
+                        );
+                        tc.open_editor();
+                    }
+                } else {
+                    self.catalog.refresh(&self.home);
+                    self.catalog.show_installed(notice.kind);
+                }
             }
         }
         for result in crate::gallery::poll() {
@@ -1068,6 +1093,7 @@ impl ApplicationHandler for Launcher {
                         && !horizon_client::ui_theme::motion::launcher_animations_disabled()
                 })
                 || (self.catalog.page == Page::Skins && self.wardrobe.is_animating())
+                || (self.catalog.page == Page::Music && self.music.playing)
                 || self
                     .feedback
                     .is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(280))

@@ -21419,27 +21419,26 @@ fn loading_app(
     Ok(App::Loading(Box::new(loading)))
 }
 
-/// MCPE is the default factory touch control system on a fresh installation,
-/// and both `controls/mcpe/` and `controls/goycontrol/` protected Default
-/// layouts are initialized before the first frame.
+/// Mojo Controls is the sole factory touch control system on Android,
+/// initialized under `controls/goycontrol/` before the first frame.
 #[cfg(target_os = "android")]
 fn ensure_factory_touch_layout() {
     let home = std::path::Path::new(".");
     horizon_client::touch::Settings::ensure_system_storage(
         home,
-        horizon_client::touch::ControlStyle::Mcpe,
-    );
-    horizon_client::touch::Settings::ensure_system_storage(
-        home,
         horizon_client::touch::ControlStyle::GoyControl,
     );
     let path = std::path::Path::new("horizon-touch.json");
-    if path.exists() {
+    let needs_write = !path.exists()
+        || std::fs::read_to_string(path)
+            .map(|raw| raw.contains("\"mcpe\"") || raw.contains("default layout (v3)"))
+            .unwrap_or(true);
+    if !needs_write {
         return;
     }
-    let settings = horizon_client::touch::Settings::default_mcpe();
+    let settings = horizon_client::touch::Settings::load_from(path);
     if let Err(error) = settings.save_to(path) {
-        log::warn!("Cannot write the factory MCPE touch layout: {error}");
+        log::warn!("Cannot write the factory Mojo touch layout: {error}");
     }
 }
 

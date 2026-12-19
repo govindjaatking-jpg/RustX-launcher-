@@ -495,6 +495,21 @@ impl Wardrobe {
         true
     }
 
+    /// Renders a clipped, compact 3D preview of the currently selected player skin for the Home screen.
+    pub fn draw_mini_preview(&self, ui: &mut Ui, x: f32, y: f32, w: f32, h: f32) {
+        if self.bitmap.is_empty() || w < 16.0 || h < 16.0 || ui.clip_rect([x, y, w, h]).is_none() {
+            return;
+        }
+        ui.clipped([x, y, w, h], |ui| {
+            let scale = (w / 160.0).min(h / 200.0);
+            let ox = x + (w - 160.0 * scale) * 0.5;
+            let oy = y + (h - 200.0 * scale) * 0.5;
+            for ([bx, by, bw, bh], col) in &self.bitmap {
+                ui.fill(ox + bx * scale, oy + by * scale, bw * scale + 0.35, bh * scale + 0.35, *col);
+            }
+        });
+    }
+
     pub fn draw(
         &mut self,
         ui: &mut Ui,

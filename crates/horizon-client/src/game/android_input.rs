@@ -230,6 +230,7 @@ impl Game<'_> {
     pub(super) fn android_custom_token_tap(&mut self, token: &str) {
         self.android_custom_token_edge(token, true);
         if token != "mouse.virtual.toggle"
+            && token != "keyboard.toggle"
             && token != "mouse.scroll.up"
             && token != "mouse.scroll.down"
         {
@@ -353,6 +354,13 @@ impl Game<'_> {
             return;
         }
         if name == "mouse.look" {
+            return;
+        }
+        if name == "keyboard.toggle" {
+            if down {
+                self.android_show_keyboard();
+                self.android_touch_haptic(12);
+            }
             return;
         }
         if name == "mouse.virtual.toggle" {
@@ -779,7 +787,8 @@ impl Game<'_> {
                     self.pad.touch.open_editor();
                     self.android_sync_pointer();
                 }
-                InGameMenuAction::SetControlStyle(style) => {
+                InGameMenuAction::SetControlStyle(_) => {
+                    let style = horizon_client::touch::ControlStyle::GoyControl;
                     self.android_release_touch_keys(true);
                     self.pad.touch_ui.goy_in_game_mouse = false;
                     self.pad.touch.clear();

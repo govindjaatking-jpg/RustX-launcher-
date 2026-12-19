@@ -50,7 +50,7 @@ public final class HorizonDocumentsProvider extends DocumentsProvider {
             return cursor;
         } catch (JSONException error) {
             cursor.close();
-            throw new FileNotFoundException("Invalid Horizon document response");
+            throw new FileNotFoundException("Invalid Vortex document response");
         }
     }
     private String changed(String operation, String id, String arg) throws FileNotFoundException {

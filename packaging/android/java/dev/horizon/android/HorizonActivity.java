@@ -3,6 +3,7 @@ package dev.horizon.android;
 /** SAF result callback only. The native activity, UI and file operations stay Rust. */
 public final class HorizonActivity extends android.app.NativeActivity {
     private static final int REQUEST_MOD_PERMISSIONS = 3;
+    private static final int REQUEST_PICK_MUSIC = 4104;
     private static final String RELEASE_SIGNER =
             "b83e95a3ff2ff82509300f132506d61b1ca3572a61e80b8588f8be815f7b9b05";
     private boolean loaded;
@@ -20,6 +21,19 @@ public final class HorizonActivity extends android.app.NativeActivity {
     private static volatile int sCopyFilesDone = 0;
     private static volatile int sCopyFilesTotal = 0;
     private static volatile String sCopyCurrentFile = "";
+
+    private static final Object sMusicLock = new Object();
+    private static android.media.MediaPlayer sMusicPlayer = null;
+    private static boolean sMusicPrepared = false;
+    private static boolean sMusicPreparing = false;
+    private static boolean sMusicPausedPending = false;
+    private static boolean sMusicCompleted = false;
+    private static long sMusicGen = 0L;
+    private static float sMusicVolume = 0.85f;
+    private static String sMusicError = "";
+    private static android.media.AudioFocusRequest sMusicFocusRequest = null;
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> sPickedMusic =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     private native void nativeDocumentResult(int request, int result, String uri);
     private native void nativeDisplayRotationChanged(int rotation);
@@ -189,6 +203,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
     }
 
     @Override protected void onDestroy() {
+        musicReleaseLocked(getApplicationContext());
         unregisterPlatformListeners();
         surfaceHolder = null;
         super.onDestroy();
@@ -410,6 +425,23 @@ public final class HorizonActivity extends android.app.NativeActivity {
 
     @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_PICK_MUSIC) {
+            if (result == android.app.Activity.RESULT_OK && data != null) {
+                try {
+                    android.content.ClipData clip = data.getClipData();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        for (int i = 0; i < clip.getItemCount(); i++) {
+                            enqueuePickedAudio(clip.getItemAt(i).getUri(), data.getFlags());
+                        }
+                    } else if (data.getData() != null) {
+                        enqueuePickedAudio(data.getData(), data.getFlags());
+                    }
+                } catch (Throwable err) {
+                    android.util.Log.w("HorizonActivity", "Music picker failed", err);
+                }
+            }
+            return;
+        }
         if (request != 4101 && request != 4102 && request != 4103) return;
         try {
             android.net.Uri uri = (data == null) ? null : data.getData();
@@ -657,141 +689,514 @@ public final class HorizonActivity extends android.app.NativeActivity {
         }
     }
 
-    /**
-     * Installs an APK from app-private storage via Android's PackageInstaller session API
-     * (compatible with Android 9-15 / API 28-35) without blocking the UI thread.
-     */
-    @SuppressWarnings("deprecation")
-    public static void installApk(android.content.Context context, final String apkFilePath) {
-        if (context == null || apkFilePath == null || apkFilePath.isEmpty()) return;
-        final android.content.Context appContext = context.getApplicationContext() != null
-                ? context.getApplicationContext()
-                : context;
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            try {
-                if (!appContext.getPackageManager().canRequestPackageInstalls()) {
-                    android.content.Intent perm = new android.content.Intent(
-                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            android.net.Uri.parse("package:" + appContext.getPackageName()));
-                    perm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                    appContext.startActivity(perm);
-                    return;
-                }
-            } catch (Throwable err) {
-                android.util.Log.w("HorizonActivity", "Failed checking unknown-sources permission", err);
+    private static String sanitizeMusicFilename(String raw) {
+        String base = (raw == null || raw.trim().isEmpty()) ? "track.mp3" : raw.trim();
+        int slash = Math.max(base.lastIndexOf('/'), base.lastIndexOf('\\'));
+        if (slash >= 0 && slash + 1 < base.length()) {
+            base = base.substring(slash + 1);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < base.length() && sb.length() < 64; i++) {
+            char ch = base.charAt(i);
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                    || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-') {
+                sb.append(ch);
+            } else {
+                sb.append('_');
             }
+        }
+        String cleaned = sb.toString();
+        if (cleaned.isEmpty() || cleaned.equals(".") || cleaned.equals("..")) {
+            return "track.mp3";
+        }
+        return cleaned;
+    }
+
+    private void enqueuePickedAudio(final android.net.Uri uri, final int flags) {
+        if (uri == null) return;
+        final android.content.Context ctx = getApplicationContext() != null
+                ? getApplicationContext()
+                : this;
+        try {
+            int takeFlags = flags & android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            ctx.getContentResolver().takePersistableUriPermission(
+                    uri,
+                    takeFlags != 0 ? takeFlags : android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Throwable ignored) {}
+
+        String resolvedName = null;
+        android.database.Cursor cur = null;
+        try {
+            cur = ctx.getContentResolver().query(
+                    uri,
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
+                    null, null, null);
+            if (cur != null && cur.moveToFirst()) {
+                resolvedName = cur.getString(0);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (cur != null) {
+                try { cur.close(); } catch (Throwable ignored) {}
+            }
+        }
+        if (resolvedName == null || resolvedName.trim().isEmpty()) {
+            String last = uri.getLastPathSegment();
+            resolvedName = (last != null && !last.trim().isEmpty()) ? last : "Audio Track";
+        }
+        final String displayName = resolvedName.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+
+        // Open the InputStream synchronously while the temporary SAF grant from onActivityResult is
+        // guaranteed alive, then copy into app-private files/vortex_music/ so MIUI/Android 11+ URI
+        // permission expiration can never stop playback.
+        java.io.InputStream opened = null;
+        try {
+            opened = getContentResolver().openInputStream(uri);
+        } catch (Throwable ignored) {}
+        if (opened == null) {
+            try {
+                opened = ctx.getContentResolver().openInputStream(uri);
+            } catch (Throwable err) {
+                android.util.Log.w("HorizonActivity", "openInputStream failed for picked audio", err);
+            }
+        }
+        if (opened == null) {
+            String uriStr = uri.toString().replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+            sPickedMusic.offer(uriStr + "\t" + displayName);
+            return;
+        }
+        final java.io.InputStream stream = opened;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                java.io.File dest = null;
+                boolean ok = false;
+                try {
+                    java.io.File dir = new java.io.File(ctx.getFilesDir(), "vortex_music");
+                    if (!dir.exists()) {
+                        dir.mkdirs();
+                    }
+                    String safe = sanitizeMusicFilename(displayName);
+                    dest = new java.io.File(
+                            dir,
+                            System.currentTimeMillis() + "_" + (System.nanoTime() & 0xFFFFL) + "_" + safe);
+                    long copied = 0L;
+                    final long maxBytes = 250L * 1024L * 1024L;
+                    byte[] buf = new byte[65536];
+                    try (java.io.InputStream in = stream;
+                         java.io.OutputStream out = new java.io.FileOutputStream(dest)) {
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            copied += n;
+                            if (copied > maxBytes) {
+                                throw new java.io.IOException("Audio file exceeds 250 MB limit");
+                            }
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    }
+                    if (copied > 0L) {
+                        ok = true;
+                        String localPath = dest.getAbsolutePath()
+                                .replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+                        sPickedMusic.offer(localPath + "\t" + displayName);
+                    } else {
+                        synchronized (sMusicLock) {
+                            sMusicError = "Selected audio file is empty.";
+                        }
+                    }
+                } catch (Throwable err) {
+                    android.util.Log.w("HorizonActivity", "Failed copying picked audio", err);
+                    synchronized (sMusicLock) {
+                        String msg = err.getMessage();
+                        sMusicError = (msg != null && !msg.isEmpty())
+                                ? "Could not import song: " + msg.replace('|', ' ')
+                                : "Could not import selected audio file.";
+                    }
+                } finally {
+                    try { stream.close(); } catch (Throwable ignored) {}
+                    if (!ok && dest != null) {
+                        try { dest.delete(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        }, "VortexMusicCopy").start();
+    }
+
+    public void musicPickSongs() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                String[] mimeTypes = new String[]{
+                        "audio/*",
+                        "application/ogg",
+                        "application/x-ogg",
+                        "audio/mpeg",
+                        "audio/mp4",
+                        "audio/x-m4a",
+                        "audio/flac",
+                        "audio/x-wav",
+                        "audio/wav",
+                        "audio/ogg",
+                        "audio/aac",
+                        "audio/opus"
+                };
+                try {
+                    android.content.Intent intent =
+                            new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    intent.setType("audio/*");
+                    intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES, mimeTypes);
+                    intent.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(intent, REQUEST_PICK_MUSIC);
+                    return;
+                } catch (Throwable ignored) {}
+                try {
+                    android.content.Intent fallback =
+                            new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT);
+                    fallback.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    fallback.setType("audio/*");
+                    fallback.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    fallback.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(fallback, REQUEST_PICK_MUSIC);
+                } catch (Throwable err) {
+                    synchronized (sMusicLock) {
+                        sMusicError = "No file picker found for audio files.";
+                    }
+                }
+            }
+        });
+    }
+
+    public String musicDrainPicked() {
+        StringBuilder sb = new StringBuilder();
+        String item;
+        while ((item = sPickedMusic.poll()) != null) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(item);
+        }
+        return sb.toString();
+    }
+
+    private static void musicRequestFocus(android.content.Context ctx) {
+        if (ctx == null || android.os.Build.VERSION.SDK_INT < 26) return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    ctx.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am == null) return;
+            android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            android.media.AudioFocusRequest req =
+                    new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(attrs)
+                            .setAcceptsDelayedFocusGain(false)
+                            .setWillPauseWhenDucked(false)
+                            .build();
+            am.requestAudioFocus(req);
+            sMusicFocusRequest = req;
+        } catch (Throwable ignored) {}
+    }
+
+    private static void musicAbandonFocus(android.content.Context ctx) {
+        if (ctx == null || sMusicFocusRequest == null || android.os.Build.VERSION.SDK_INT < 26) {
+            sMusicFocusRequest = null;
+            return;
+        }
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    ctx.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.abandonAudioFocusRequest(sMusicFocusRequest);
+            }
+        } catch (Throwable ignored) {}
+        sMusicFocusRequest = null;
+    }
+
+    private static void musicReleaseLocked() {
+        musicReleaseLocked(null);
+    }
+
+    private static void musicReleaseLocked(android.content.Context ctx) {
+        synchronized (sMusicLock) {
+            sMusicGen++;
+            sMusicPrepared = false;
+            sMusicPreparing = false;
+            sMusicPausedPending = false;
+            sMusicCompleted = false;
+            if (sMusicPlayer != null) {
+                try { sMusicPlayer.stop(); } catch (Throwable ignored) {}
+                try { sMusicPlayer.release(); } catch (Throwable ignored) {}
+                sMusicPlayer = null;
+            }
+            if (ctx != null) {
+                musicAbandonFocus(ctx);
+            }
+        }
+    }
+
+    private static void setPlayerDataSource(
+            android.media.MediaPlayer mp,
+            android.content.Context ctx,
+            String uriStr) throws java.io.IOException {
+        if (uriStr.startsWith("/") || uriStr.startsWith("file://")) {
+            String path = uriStr.startsWith("file://")
+                    ? android.net.Uri.parse(uriStr).getPath()
+                    : uriStr;
+            if (path == null || path.isEmpty()) {
+                throw new java.io.FileNotFoundException("Empty audio path");
+            }
+            java.io.File file = new java.io.File(path);
+            if (!file.isFile() || file.length() <= 0L) {
+                throw new java.io.FileNotFoundException("Audio file not found — re-add this song");
+            }
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+                mp.setDataSource(fis.getFD());
+            }
+            return;
+        }
+        android.net.Uri uri = android.net.Uri.parse(uriStr);
+        try (android.content.res.AssetFileDescriptor afd =
+                     ctx.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            if (afd != null) {
+                if (afd.getDeclaredLength() < 0L) {
+                    mp.setDataSource(afd.getFileDescriptor());
+                } else {
+                    mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getDeclaredLength());
+                }
+                return;
+            }
+        } catch (SecurityException sec) {
+            throw sec;
+        } catch (Throwable ignored) {
+            try { mp.reset(); } catch (Throwable ignored2) {}
+        }
+        try (android.os.ParcelFileDescriptor pfd =
+                     ctx.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (pfd != null) {
+                mp.setDataSource(pfd.getFileDescriptor());
+                return;
+            }
+        } catch (SecurityException sec) {
+            throw sec;
+        } catch (Throwable ignored) {
+            try { mp.reset(); } catch (Throwable ignored2) {}
+        }
+        mp.setDataSource(ctx, uri);
+    }
+
+    public void musicPlay(final String uriStr) {
+        if (uriStr == null || uriStr.isEmpty()) return;
+        final android.content.Context ctx = getApplicationContext() != null
+                ? getApplicationContext()
+                : this;
+        try {
+            setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        } catch (Throwable ignored) {}
+        final long gen;
+        synchronized (sMusicLock) {
+            musicReleaseLocked(ctx);
+            sMusicError = "";
+            sMusicPreparing = true;
+            sMusicPausedPending = false;
+            gen = sMusicGen;
         }
         new Thread(new Runnable() {
             @Override
             public void run() {
-                java.io.File file = new java.io.File(apkFilePath);
-                if (!file.exists() || !file.isFile()) return;
-                long fileSize = file.length();
-                if (fileSize <= 0) return;
-
-                android.content.pm.PackageInstaller.Session session = null;
-                android.content.BroadcastReceiver receiver = null;
-                boolean receiverRegistered = false;
-                boolean committed = false;
+                android.media.MediaPlayer mp = null;
                 try {
-                    android.content.pm.PackageInstaller installer =
-                            appContext.getPackageManager().getPackageInstaller();
-                    android.content.pm.PackageInstaller.SessionParams params =
-                            new android.content.pm.PackageInstaller.SessionParams(
-                                    android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                    params.setAppPackageName(appContext.getPackageName());
-                    params.setSize(fileSize);
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        params.setRequireUserAction(
-                                android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
-                    }
-                    int sessionId = installer.createSession(params);
-                    session = installer.openSession(sessionId);
-
-                    try (java.io.InputStream in = new java.io.FileInputStream(file);
-                         java.io.OutputStream out = session.openWrite("horizon_update.apk", 0, fileSize)) {
-                        byte[] buf = new byte[65536];
-                        int read;
-                        while ((read = in.read(buf)) != -1) {
-                            out.write(buf, 0, read);
-                        }
-                        session.fsync(out);
-                    }
-
-                    final String action = appContext.getPackageName() + ".ACTION_INSTALL_COMMIT_" + sessionId;
-                    receiver = new android.content.BroadcastReceiver() {
+                    mp = new android.media.MediaPlayer();
+                    final android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build();
+                    mp.setAudioAttributes(attrs);
+                    setPlayerDataSource(mp, ctx, uriStr);
+                    mp.setAudioAttributes(attrs);
+                    mp.setVolume(sMusicVolume, sMusicVolume);
+                    mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
                         @Override
-                        public void onReceive(android.content.Context ctx, android.content.Intent intent) {
-                            if (intent == null) return;
-                            int status = intent.getIntExtra(
-                                    android.content.pm.PackageInstaller.EXTRA_STATUS,
-                                    android.content.pm.PackageInstaller.STATUS_FAILURE);
-                            if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                                android.content.Intent confirmIntent = android.os.Build.VERSION.SDK_INT >= 33
-                                        ? intent.getParcelableExtra(
-                                                android.content.Intent.EXTRA_INTENT,
-                                                android.content.Intent.class)
-                                        : (android.content.Intent) intent.getParcelableExtra(
-                                                android.content.Intent.EXTRA_INTENT);
-                                if (confirmIntent != null) {
-                                    confirmIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                                    try {
-                                        appContext.startActivity(confirmIntent);
-                                        return;
-                                    } catch (Throwable err) {
-                                        android.util.Log.e("HorizonActivity", "Failed to open install confirmation", err);
-                                    }
+                        public void onCompletion(android.media.MediaPlayer player) {
+                            synchronized (sMusicLock) {
+                                if (sMusicPlayer == player) {
+                                    sMusicCompleted = true;
                                 }
-                            } else if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
-                                android.util.Log.i("HorizonActivity", "APK update installed successfully");
-                            } else {
-                                String msg = intent.getStringExtra(
-                                        android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
-                                android.util.Log.w("HorizonActivity", "APK install status " + status + ": " + msg);
                             }
-                            try {
-                                appContext.unregisterReceiver(this);
-                            } catch (Throwable ignored) {}
                         }
-                    };
-                    android.content.IntentFilter filter = new android.content.IntentFilter(action);
-                    if (android.os.Build.VERSION.SDK_INT >= 33) {
-                        appContext.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
+                    });
+                    mp.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
+                        @Override
+                        public boolean onError(android.media.MediaPlayer player, int what, int extra) {
+                            synchronized (sMusicLock) {
+                                if (sMusicPlayer == player) {
+                                    sMusicPrepared = false;
+                                    sMusicPreparing = false;
+                                    sMusicError = "Could not play audio (code " + what + "/" + extra + ").";
+                                }
+                            }
+                            return true;
+                        }
+                    });
+                    mp.prepare();
+                    synchronized (sMusicLock) {
+                        if (sMusicGen != gen) {
+                            try { mp.release(); } catch (Throwable ignored) {}
+                            return;
+                        }
+                        sMusicPlayer = mp;
+                        sMusicPrepared = true;
+                        sMusicPreparing = false;
+                        mp.setVolume(sMusicVolume, sMusicVolume);
+                        if (!sMusicPausedPending) {
+                            musicRequestFocus(ctx);
+                            mp.start();
+                        }
+                    }
+                } catch (Throwable err) {
+                    android.util.Log.e("HorizonActivity", "musicPlay failed for " + uriStr, err);
+                    if (mp != null) {
+                        try { mp.release(); } catch (Throwable ignored) {}
+                    }
+                    String reason;
+                    if (err instanceof SecurityException) {
+                        reason = "Permission expired — remove and re-add this song.";
+                    } else if (err instanceof java.io.FileNotFoundException) {
+                        reason = "Song file missing — remove and re-add it.";
                     } else {
-                        appContext.registerReceiver(receiver, filter);
+                        String raw = err.getMessage();
+                        if (raw != null && !raw.trim().isEmpty()) {
+                            String clean = raw.trim().replace('|', ' ').replace('\n', ' ');
+                            if (clean.length() > 96) clean = clean.substring(0, 96);
+                            reason = "Could not play audio: " + clean;
+                        } else {
+                            reason = "Unsupported or unreadable audio file (" + err.getClass().getSimpleName() + ").";
+                        }
                     }
-                    receiverRegistered = true;
-
-                    android.content.Intent callbackIntent = new android.content.Intent(action);
-                    callbackIntent.setPackage(appContext.getPackageName());
-                    int pendingFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        pendingFlags |= android.app.PendingIntent.FLAG_MUTABLE;
-                    }
-                    android.app.PendingIntent pendingIntent = android.app.PendingIntent.getBroadcast(
-                            appContext, sessionId, callbackIntent, pendingFlags);
-                    session.commit(pendingIntent.getIntentSender());
-                    committed = true;
-                } catch (Throwable error) {
-                    android.util.Log.e("HorizonActivity", "Failed to launch package installer", error);
-                    if (session != null && !committed) {
-                        try {
-                            session.abandon();
-                        } catch (Throwable ignored) {}
-                    }
-                    if (receiverRegistered && receiver != null && !committed) {
-                        try {
-                            appContext.unregisterReceiver(receiver);
-                        } catch (Throwable ignored) {}
-                    }
-                } finally {
-                    if (session != null) {
-                        try {
-                            session.close();
-                        } catch (Throwable ignored) {}
+                    synchronized (sMusicLock) {
+                        if (sMusicGen == gen) {
+                            sMusicPrepared = false;
+                            sMusicPreparing = false;
+                            sMusicPausedPending = false;
+                            sMusicPlayer = null;
+                            sMusicError = reason;
+                        }
                     }
                 }
             }
-        }, "ApkInstaller").start();
+        }, "VortexMusic").start();
+    }
+
+    public boolean musicTogglePause() {
+        final android.content.Context ctx = getApplicationContext() != null
+                ? getApplicationContext()
+                : this;
+        synchronized (sMusicLock) {
+            if (sMusicPreparing && sMusicPlayer == null) {
+                sMusicPausedPending = !sMusicPausedPending;
+                return !sMusicPausedPending;
+            }
+            if (sMusicPlayer == null || !sMusicPrepared) return false;
+            try {
+                if (sMusicPlayer.isPlaying()) {
+                    sMusicPlayer.pause();
+                    return false;
+                } else {
+                    sMusicCompleted = false;
+                    musicRequestFocus(ctx);
+                    sMusicPlayer.start();
+                    return true;
+                }
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+    }
+
+    public void musicStop() {
+        musicReleaseLocked(getApplicationContext());
+    }
+
+    public void musicSeek(int posMs) {
+        synchronized (sMusicLock) {
+            if (sMusicPlayer == null || !sMusicPrepared) return;
+            try {
+                int dur = sMusicPlayer.getDuration();
+                int target = Math.max(0, dur > 0 ? Math.min(posMs, dur) : posMs);
+                sMusicPlayer.seekTo(target);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public void musicSetVolume(float vol) {
+        float clamped = Math.max(0.0f, Math.min(1.0f, vol));
+        synchronized (sMusicLock) {
+            sMusicVolume = clamped;
+            if (sMusicPlayer != null) {
+                try { sMusicPlayer.setVolume(clamped, clamped); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    public String musicGetState() {
+        synchronized (sMusicLock) {
+            int playing = 0;
+            int pos = 0;
+            int dur = 0;
+            if (sMusicPreparing && sMusicPlayer == null) {
+                playing = sMusicPausedPending ? 0 : 1;
+            } else if (sMusicPlayer != null && sMusicPrepared) {
+                try {
+                    playing = sMusicPlayer.isPlaying() ? 1 : 0;
+                    pos = Math.max(0, sMusicPlayer.getCurrentPosition());
+                    dur = Math.max(0, sMusicPlayer.getDuration());
+                } catch (Throwable ignored) {}
+            }
+            int done = sMusicCompleted ? 1 : 0;
+            sMusicCompleted = false;
+            String err = sMusicError != null ? sMusicError.replace('|', ' ') : "";
+            sMusicError = "";
+            return playing + "|" + pos + "|" + dur + "|" + done + "|" + err;
+        }
+    }
+
+    public void musicMediaKey(int keyCode) {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am == null) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(
+                    now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0));
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(
+                    now, now, android.view.KeyEvent.ACTION_UP, keyCode, 0));
+        } catch (Throwable err) {
+            android.util.Log.w("HorizonActivity", "dispatchMediaKeyEvent failed", err);
+        }
+    }
+
+    public boolean musicOpenSpotify() {
+        try {
+            android.content.Intent launch =
+                    getPackageManager().getLaunchIntentForPackage("com.spotify.music");
+            if (launch != null) {
+                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            android.content.Intent web = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://open.spotify.com"));
+            web.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(web);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 }

@@ -202,50 +202,35 @@ impl Launcher {
                 ],
             ),
             Kind::Profile => {
-                let mut ids = vec![0, c.profile];
-                ids.extend(
-                    std::fs::read_dir(self.home.join("profiles"))
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .filter(|e| e.path().is_dir())
-                        .filter_map(|e| {
-                            e.file_name()
-                                .to_str()?
-                                .strip_prefix("profile-")?
-                                .parse::<u32>()
-                                .ok()
-                        }),
-                );
-                ids.sort_unstable();
-                ids.dedup();
-                let next = ids.last().copied().unwrap_or(0).checked_add(1);
-                let mut choices: Vec<_> = ids
+                let mut cfg = c.clone();
+                cfg.ensure_instances(&self.home);
+                let mut choices: Vec<_> = cfg
+                    .instances
                     .into_iter()
-                    .map(|id| {
+                    .map(|inst| {
+                        let sub = format!(
+                            "MC {} • {}{}",
+                            inst.version,
+                            inst.loader.label(),
+                            if inst.id == 0 { " • Default" } else { " • Isolated saves & mods" }
+                        );
                         (
-                            format!("Profile {id}"),
-                            if id == 0 {
-                                "Default profile".into()
-                            } else {
-                                "Separate saves, mods and packs".into()
-                            },
-                            Action::ChooseProfile(id),
-                            id == c.profile,
+                            inst.name,
+                            sub,
+                            Action::ChooseProfile(inst.id),
+                            inst.id == c.profile,
                         )
                     })
                     .collect();
-                if let Some(id) = next {
-                    choices.push((
-                        "Create profile".into(),
-                        format!("Create Profile {id}"),
-                        Action::ChooseProfile(id),
-                        false,
-                    ));
-                }
+                choices.push((
+                    "+ New Instance".into(),
+                    "Create a named instance with its own worlds, mods & settings".into(),
+                    Action::OpenNewInstanceModal,
+                    false,
+                ));
                 (
-                    "Choose profile",
-                    "Each profile keeps its own game settings and saves.",
+                    "Switch Instance",
+                    "Each instance keeps its own worlds, mods, shaders, packs and controls.",
                     choices,
                 )
             }
@@ -307,7 +292,7 @@ impl Launcher {
                     match style {
                         horizon_client::touch::ControlStyle::Mcpe => "MCPE Control Presets",
                         horizon_client::touch::ControlStyle::GoyControl => {
-                            "GoyControl Control Presets"
+                            "Mojo Control Presets"
                         }
                     },
                     match style {
@@ -315,7 +300,7 @@ impl Launcher {
                             "Independent MCPE presets stored in controls/mcpe/. Default is protected."
                         }
                         horizon_client::touch::ControlStyle::GoyControl => {
-                            "Independent GoyControl presets stored in controls/goycontrol/. Default is protected."
+                            "Independent Mojo presets stored in controls/goycontrol/. Default is protected."
                         }
                     },
                     choices,

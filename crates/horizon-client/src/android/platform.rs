@@ -537,7 +537,7 @@ fn clipboard_write(text: &str, sensitive: bool) -> bool {
                 &[JValue::Object(&name)],
             )?
             .l()?;
-        let label = JObject::from(env.new_string("Horizon")?);
+        let label = JObject::from(env.new_string("Vortex Launcher")?);
         let value = JObject::from(env.new_string(text)?);
         let clip = env
             .call_static_method(
@@ -926,4 +926,106 @@ pub fn apply_high_refresh_rate(preferred_hz: u16) {
         )?;
         Ok(())
     });
+}
+
+pub fn music_pick_songs() {
+    let _ = with_context(|env, activity| {
+        env.call_method(activity, "musicPickSongs", "()V", &[])?;
+        Ok(())
+    });
+}
+
+pub fn music_drain_picked() -> Vec<(String, String)> {
+    with_context(|env, activity| {
+        let obj = env
+            .call_method(activity, "musicDrainPicked", "()Ljava/lang/String;", &[])?
+            .l()?;
+        if obj.is_null() {
+            return Ok(Vec::new());
+        }
+        let s: String = env.get_string((&obj).into())?.into();
+        let mut out = Vec::new();
+        for line in s.lines() {
+            if let Some((uri, name)) = line.split_once('\t') {
+                out.push((uri.to_owned(), name.to_owned()));
+            }
+        }
+        Ok(out)
+    })
+    .unwrap_or_default()
+}
+
+pub fn music_play(uri: &str) {
+    let _ = with_context(|env, activity| {
+        let juri = JObject::from(env.new_string(uri)?);
+        env.call_method(
+            activity,
+            "musicPlay",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&juri)],
+        )?;
+        Ok(())
+    });
+}
+
+pub fn music_toggle_pause() -> bool {
+    with_context(|env, activity| {
+        env.call_method(activity, "musicTogglePause", "()Z", &[])?.z()
+    })
+    .unwrap_or(false)
+}
+
+pub fn music_stop() {
+    let _ = with_context(|env, activity| {
+        env.call_method(activity, "musicStop", "()V", &[])?;
+        Ok(())
+    });
+}
+
+pub fn music_seek(pos_ms: i32) {
+    let _ = with_context(|env, activity| {
+        env.call_method(activity, "musicSeek", "(I)V", &[JValue::Int(pos_ms)])?;
+        Ok(())
+    });
+}
+
+pub fn music_set_volume(vol: f32) {
+    let _ = with_context(|env, activity| {
+        env.call_method(activity, "musicSetVolume", "(F)V", &[JValue::Float(vol)])?;
+        Ok(())
+    });
+}
+
+pub fn music_get_state() -> (bool, u32, u32, bool, String) {
+    with_context(|env, activity| {
+        let obj = env
+            .call_method(activity, "musicGetState", "()Ljava/lang/String;", &[])?
+            .l()?;
+        if obj.is_null() {
+            return Ok((false, 0, 0, false, String::new()));
+        }
+        let s: String = env.get_string((&obj).into())?.into();
+        let mut parts = s.splitn(5, '|');
+        let playing = parts.next() == Some("1");
+        let pos = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let dur = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let done = parts.next() == Some("1");
+        let err = parts.next().unwrap_or("").to_owned();
+        Ok((playing, pos, dur, done, err))
+    })
+    .unwrap_or((false, 0, 0, false, String::new()))
+}
+
+pub fn music_media_key(keycode: i32) {
+    let _ = with_context(|env, activity| {
+        env.call_method(activity, "musicMediaKey", "(I)V", &[JValue::Int(keycode)])?;
+        Ok(())
+    });
+}
+
+pub fn music_open_spotify() -> bool {
+    with_context(|env, activity| {
+        env.call_method(activity, "musicOpenSpotify", "()Z", &[])?.z()
+    })
+    .unwrap_or(false)
 }

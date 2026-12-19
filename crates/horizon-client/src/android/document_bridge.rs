@@ -39,7 +39,13 @@ pub fn open(
         let projection = env.new_object_array(1, "java/lang/String", JObject::null())?;
         env.set_object_array_element(&projection, 0, env.new_string("_display_name")?)?;
         let null = JObject::null();
-        let cursor = env.call_method(&resolver, "query", "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;", &[JValue::Object(&uri), JValue::Object(projection.as_ref()), JValue::Object(&null), JValue::Object(&null), JValue::Object(&null)])?.l()?;
+        let cursor = match env.call_method(&resolver, "query", "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;", &[JValue::Object(&uri), JValue::Object(projection.as_ref()), JValue::Object(&null), JValue::Object(&null), JValue::Object(&null)]) {
+            Ok(v) => v.l().unwrap_or_else(|_| JObject::null()),
+            Err(_) => {
+                let _ = env.exception_clear();
+                JObject::null()
+            }
+        };
         let name = if cursor.is_null() { None } else {
             let result = (|| -> jni::errors::Result<Option<String>> {
                 if !env.call_method(&cursor, "moveToFirst", "()Z", &[])?.z()? { return Ok(None); }
@@ -47,8 +53,8 @@ pub fn open(
                 if value.is_null() { Ok(None) } else { Ok(Some(env.get_string((&value).into())?.into())) }
             })();
             if result.is_err() { let _ = env.exception_clear(); }
-            env.call_method(&cursor, "close", "()V", &[])?;
-            result?
+            let _ = env.call_method(&cursor, "close", "()V", &[]);
+            result.ok().flatten()
         }.unwrap_or_else(|| fallback.into());
         let mode = JObject::from(env.new_string("r")?);
         let fd = env.call_method(&resolver, "openFileDescriptor", "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;", &[JValue::Object(&uri), JValue::Object(&mode)])?.l()?;

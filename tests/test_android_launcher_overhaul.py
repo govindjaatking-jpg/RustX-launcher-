@@ -379,10 +379,10 @@ class LauncherOverhaulTests(unittest.TestCase):
         ui_render = (ROOT / "crates/horizon-client-render/src/ui.rs").read_text(encoding="utf-8")
         screens = (ROOT / "crates/horizon-client/src/game/screens.rs").read_text(encoding="utf-8")
 
-        # 1. MCPE Floating Menu bubble appearance (Horizon H icon in MCPE, MenuEquals in GoyControl)
+        # 1. Floating Menu bubble appearance (MCPE '...' vs Mojo Controls Gear icon)
         self.assertIn("if settings.control_style == ControlStyle::Mcpe {", touch_ui)
         self.assertIn("Icon::HorizonLogo", touch_ui)
-        self.assertIn("Icon::MenuEquals", touch_ui)
+        self.assertIn("Icon::Gear", touch_ui)
 
         # 2. Dynamic joystick touch-origin behaviour
         self.assertIn("pub fn move_anchor(&self) -> Option<[f32; 2]>", touch)
@@ -616,7 +616,11 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub resolution_scale_percent: u32,", layout)
         self.assertIn("pub fn control_icon_from_id(", touch_ui)
         self.assertIn("fn draw_preview_brackets(", touch_ui)
-        self.assertIn("(Icon::HorizonLogo, \"Recommended\")", touch_ui)
+        self.assertIn('"Vortex Client"', touch_ui)
+        self.assertIn('"Utilities • Controls • Performance"', touch_ui)
+        self.assertIn('"Vortex Controls"', touch_ui)
+        self.assertNotIn('"Mojo Settings"', touch_ui)
+        self.assertIn("hide_legacy_builtin_controls", layout)
         self.assertIn("SetResolutionScale(u32),", touch_ui)
         self.assertIn("ToggleGameAnimations,", touch_ui)
 
@@ -702,7 +706,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("query.limit = CATALOG_PAGE_SIZE;", catalog)
         self.assertNotIn("Action::WardrobeZoom(false)", wardrobe)
         self.assertIn("fn default_shadow_size() -> f32 {\n    0.0\n}", layout)
-        self.assertIn("let sens_card_y = body_y + 148.0;", touch_ui)
+        self.assertIn("MOJO_DRAWER_CONTENT_H", touch_ui)
         self.assertIn("pub gyro_sensitivity_dragging: bool,", touch_ui)
         self.assertIn("pub button_scale_dragging: bool,", touch_ui)
         self.assertIn("ACTIVE_SLIDER_DRAG", launcher_pages)
@@ -752,14 +756,14 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertNotIn('#[cfg(not(target_os = "android"))]\n        batch.depth_since', preview_fn)
         self.assertIn("let is_2d = corners.iter().all(|v| v.depth == 0.0);", hud)
 
-        # 4. MCPE top-left '...' draggable & screen-clamped button + Send Key in Recommended tab
-        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.02, 0.03]\n}", layout)
+        # 4. Compact side-edge draggable & screen-clamped floating gear button + Send Key in drawer
+        self.assertIn("fn default_floating_pos() -> [f32; 2] {\n    [0.73, 0.0]\n}", layout)
         self.assertIn("let total_dots_w = dot_sz * 3.0 + dot_gap * 2.0;", touch_ui)
         self.assertIn('"Send Key (Keyboard / Mouse / Action)"', touch_ui)
 
         # 5. Homepage shows selected Renderer mode and downloaded version Changelogs
         self.assertIn("Renderer: {}", launcher_pages)
-        self.assertIn("CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID", launcher_pages)
+        self.assertIn("CHANGELOG — MINECRAFT 26.3 • VORTEX LAUNCHER", launcher_pages)
 
         # 6. Duplicate control preset name confirmation dialog (Save to replace or Cancel)
         self.assertIn("pub duplicate_name_confirm_open: bool,", editor)
@@ -834,7 +838,7 @@ class LauncherOverhaulTests(unittest.TestCase):
 
         # 2. UI layout fit & button text auto-step-down
         self.assertIn("let wb_h = 114.0;", launcher_pages)
-        self.assertIn("let studio_offset = 196.0;", launcher_pages)
+        self.assertIn("let studio_offset = if has_status { 150.0 } else { 122.0 };", launcher_pages)
         self.assertIn("let right_cta_w = if compact { 256.0 } else { 296.0 };", launcher_pages)
 
         # 3. StagingBelt crash guard & ProcessExitGuard
@@ -868,10 +872,11 @@ class LauncherOverhaulTests(unittest.TestCase):
         updater_rs = _read_repo_file("crates/horizon-client/src/android/updater.rs")
         self.assertIn('CURRENT_VERSION: &str = "1.0.2"', updater_rs)
         ui_theme_rs = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
+        self.assertIn("GEIST_REGULAR", ui_theme_rs)
         self.assertIn("release_launcher_caches", ui_theme_rs)
-        self.assertIn("Diamond Launcher", launcher_pages)
-        self.assertIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
+        self.assertIn("VORTEX LAUNCHER", launcher_pages)
+        self.assertNotIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
+        self.assertIn("COMMUNITY_DISCORD_URL", launcher_pages)
 
     def test_realtime_hmod_runtime_shader_fps_gles_mouse_and_button_shapes(self):
         # 1. native_hooks.rs must satisfy hook_points_stay_hookable (no #[cfg] or ! before #[cfg(test)])
@@ -1141,7 +1146,11 @@ class LauncherOverhaulTests(unittest.TestCase):
         platform_rs = _read_repo_file("crates/horizon-client/src/android/platform.rs")
         self.assertIn("let cls = env.get_object_class(activity)?;", platform_rs)
         updater_rs = _read_repo_file("crates/horizon-client/src/android/updater.rs")
-        self.assertIn("let cls = env.get_object_class(activity)?;", updater_rs)
+        manifest = _read_repo_file("packaging/android/AndroidManifest.xml")
+        self.assertIn("open_release_download", updater_rs)
+        self.assertIn("is_trusted_release_asset", updater_rs)
+        self.assertNotIn("installApk", updater_rs)
+        self.assertNotIn("REQUEST_INSTALL_PACKAGES", manifest)
         block_ids = _read_repo_file("crates/horizon-shaders/src/block_ids.rs")
         self.assertIn("by_name: std::collections::HashMap<String, Vec<usize>>,", block_ids)
         self.assertIn("pub fn contains_block(&self, name: &str) -> bool", block_ids)
@@ -1187,9 +1196,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         theme_lib = _read_repo_file("crates/horizon-theme/src/lib.rs")
         self.assertIn('pub const FONT: &str = "Bricolage Grotesque";', theme_lib)
         ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("f(horizon_theme::fonts::PIXEL_MEDIUM)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_SEMIBOLD)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_BOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_REGULAR)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_MEDIUM)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_SEMIBOLD)", ui_theme)
         self.assertIn("let t = motion::ambient_time();", ui_theme)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
         self.assertIn("let radius = (h * 0.22).clamp(6.0, 10.0);", lp_rs)
@@ -1319,7 +1328,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         # 4. Verify Compiler Tab removed from Page::ALL navigation, while backend types remain
         self.assertIn("pub enum CompilerMode", cat_rs)
         self.assertIn("Page::Compiler => \"Compiler\"", cat_rs)
-        self.assertIn("pub const ALL: [Self; 7] =", cat_rs)
+        self.assertIn("pub const ALL: [Self; 6] =", cat_rs)
         self.assertIn("pub fn run_compiler_from_query(&mut self, home: &Path)", cat_rs)
         self.assertIn("pub fn run_compiler_on_local(&mut self, home: &Path, index: usize)", cat_rs)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
@@ -1349,9 +1358,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub const GOOGLE_SANS_BOLD: &[u8]", theme_lib)
 
         ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("f(horizon_theme::fonts::PIXEL_MEDIUM)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_SEMIBOLD)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::PIXEL_BOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_REGULAR)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_MEDIUM)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::GEIST_SEMIBOLD)", ui_theme)
         self.assertIn("pub fn m3_tonal_card(", ui_theme)
 
         # 2. Verify True Compiler & Full 10-File horizon-mixins Bundle Generation + Unified .hmod (#5865) + Native .so Builder
@@ -1372,7 +1381,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         # 3. Verify Jetpack Compose Material You Dashboard (Hero Split Button, 2-Column Bento Grid, Single Discord/GitHub, Stadium Nav Rail)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
         self.assertIn("ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);", lp_rs)
-        self.assertIn('"Horizon Mod Engine"', lp_rs)
+        self.assertIn('"Vortex Mod Engine"', lp_rs)
         self.assertIn('"Installed Mods"', lp_rs)
         self.assertIn('"Browse Mods"', lp_rs)
         self.assertIn('"Build Native .so"', lp_rs)
@@ -1383,6 +1392,132 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("fun HorizonComposeLauncherApp(", compose_kt)
         self.assertIn("fun AnimatedMaterialYouAuroraBackground(", compose_kt)
 
+
+
+    def test_vortex_neon_pass5_original_ui(self):
+        """Verify Pass-5 original dark + neon-green Vortex Launcher UI contract."""
+        ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
+        self.assertIn("VortexNeon,", ui_theme)
+        self.assertIn('Self::VortexNeon => "Vortex Neon"', ui_theme)
+        self.assertIn("#090B0A", ui_theme)
+        self.assertIn("#39FF5A", ui_theme)
+        self.assertIn("pub fn banner_image(", ui_theme)
+        self.assertIn("pub fn dashed_rounded(", ui_theme)
+        self.assertIn("pub fn isometric_grass_block(", ui_theme)
+        self.assertNotIn("is_glass_surface", ui_theme)
+        self.assertNotIn("sheen_h", ui_theme)
+
+        cat = _read_repo_file("crates/horizon-client/src/android/catalog.rs")
+        self.assertIn("pub enum InstanceLoader", cat)
+        self.assertIn("pub struct LauncherInstance", cat)
+        self.assertIn("pub const ALL: [Self; 6] =", cat)
+        for label in ('"Home"', '"Versions"', '"Mods"', '"Resource Packs"', '"Skins"', '"Settings"'):
+            self.assertIn(label, cat)
+
+        lp = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
+        for needle in (
+            "let is_portrait = w < 540.0;",
+            "fn draw_new_instance_modal(",
+            "fn draw_news_modal(",
+            "Latest News",
+            "Quick Play",
+            "Add Instance",
+            "Recently Played",
+            "Featured Modpacks",
+            "draw_mini_preview(",
+            "isometric_grass_block(",
+            "OpenNewInstanceModal",
+        ):
+            self.assertIn(needle, lp)
+
+        styles = _read_repo_file("packaging/android/res/values/styles.xml")
+        self.assertIn("#090b0a", styles)
+        self.assertIn("#39ff5a", styles)
+
+        art_dir = Path(__file__).resolve().parent.parent / "crates/horizon-client/src/android/artwork"
+        for name in (
+            "hero_banner.jpg",
+            "hero_citadel.jpg",
+            "card_performance.jpg",
+            "card_adventure.jpg",
+            "card_shaders.jpg",
+            "card_hardcore.jpg",
+            "card_survival.jpg",
+        ):
+            p = art_dir / name
+            self.assertTrue(p.is_file() and p.stat().st_size > 1024, f"Missing artwork {p}")
+
+    def test_vortex_pass6_mojo_music_import_logo(self):
+        layout = _read_repo_file("crates/horizon-client-render/src/touch/layout.rs")
+        self.assertIn("MojoLauncher exact default layout (v4)", layout)
+        for label in (
+            '"DEBUG"',
+            '"CHAT"',
+            '"KEYBOARD"',
+            '"TAB"',
+            '"3RD"',
+            '"MOUSE"',
+            '"PRI"',
+            '"SEC"',
+            '"GUI"',
+            '"INV"',
+            '"▲"',
+            '"▼"',
+            '"◀"',
+            '"▶"',
+            '"◇"',
+            '"⬛"',
+        ):
+            self.assertIn(label, layout)
+        self.assertIn("parse_mojo_pojav_preset", layout)
+        self.assertIn("mControlDataList", layout)
+        self.assertIn("eval_mojo_expr", layout)
+        self.assertIn("glfw_to_token", layout)
+
+        custom = _read_repo_file("crates/horizon-client-render/src/touch/custom.rs")
+        self.assertIn('"keyboard.toggle"', custom)
+
+        android_input = _read_repo_file("crates/horizon-client/src/game/android_input.rs")
+        startup_menu = _read_repo_file("crates/horizon-client/src/game/startup_menu.rs")
+        self.assertIn('"keyboard.toggle"', android_input)
+        self.assertIn('"keyboard.toggle"', startup_menu)
+
+        touch_ui = _read_repo_file("crates/horizon-client/src/touch_ui.rs")
+        self.assertIn('"Toggle Keyboard"', touch_ui)
+        self.assertIn('("Action: Hotbar Slot 1", "action:key.hotbar.1")', touch_ui)
+        self.assertIn('("Action: Hotbar Slot 9", "action:key.hotbar.9")', touch_ui)
+        self.assertNotIn('("Mojo", !is_mcpe), ("MCPE", is_mcpe)', touch_ui)
+        self.assertIn('"Reset Default"', touch_ui)
+
+        lp = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
+        self.assertNotIn('"CLASSIC HUD"', lp)
+        self.assertIn("PLAYLIST  •  {}", lp)
+
+        docs = _read_repo_file("crates/horizon-client/src/android/documents.rs")
+        self.assertIn("pub control_import: bool", docs)
+        self.assertIn("control_notice(", docs)
+        launcher = _read_repo_file("crates/horizon-client/src/android/launcher.rs")
+        self.assertIn("if notice.control_import", launcher)
+        self.assertIn("self.music.poll(&self.home, false);", launcher)
+
+        activity = _read_repo_file("packaging/android/java/dev/horizon/android/HorizonActivity.java")
+        self.assertIn("vortex_music", activity)
+        self.assertIn("setPlayerDataSource", activity)
+        self.assertIn("sMusicPreparing", activity)
+        self.assertIn("musicRequestFocus", activity)
+
+        manifest = _read_repo_file("packaging/android/AndroidManifest.xml")
+        self.assertIn("com.spotify.music", manifest)
+
+        ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
+        self.assertIn("0x34E34A", ui_theme)
+        self.assertNotIn("is_glass_surface", ui_theme)
+        self.assertNotIn("sheen_h", ui_theme)
+
+        # Ensure updated Pass-6 logo icon is present & non-empty
+        root = Path(__file__).resolve().parent.parent
+        icon = root / "packaging/android/res/drawable-nodpi/launcher_icon.png"
+        self.assertTrue(icon.is_file() and icon.stat().st_size > 10_000)
 
 if __name__ == "__main__":
     unittest.main()

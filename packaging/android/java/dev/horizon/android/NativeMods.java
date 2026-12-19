@@ -65,7 +65,7 @@ final class NativeMods {
         }
         if (count >= TRIES) {
             setAside(dir, "The build with native mods closed twice before it showed, so "
-                    + "Horizon started without it.");
+                    + "Vortex Launcher started without it.");
             return null;
         }
         write(starts, Integer.toString(count + 1));
@@ -132,7 +132,7 @@ final class NativeMods {
     /** The build could not be loaded: set aside, saying why. */
     static void failed(Context context, String why) {
         setAside(dir(context), "The build with native mods could not be loaded (" + why
-                + "), so Horizon started without it.");
+                + "), so Vortex Launcher started without it.");
     }
 
     static void setAside(Context context, String notice) {

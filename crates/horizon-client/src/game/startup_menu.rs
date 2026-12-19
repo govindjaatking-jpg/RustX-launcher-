@@ -1046,6 +1046,12 @@ impl Loading {
         pressed: bool,
     ) {
         let b = HudBatch::new(self.menu_size());
+        if token == "keyboard.toggle" {
+            if pressed {
+                crate::platform::show("");
+            }
+            return;
+        }
         if token == "mouse.virtual.toggle" {
             if pressed {
                 for right in self.menu.touch.release_all_mouse() {
@@ -1597,7 +1603,8 @@ impl Loading {
                     InGameMenuAction::OpenControlEditor => {
                         self.menu.controls.open_editor();
                     }
-                    InGameMenuAction::SetControlStyle(style) => {
+                    InGameMenuAction::SetControlStyle(_) => {
+                        let style = horizon_client::touch::ControlStyle::GoyControl;
                         for right in self.menu.touch.release_all_mouse() {
                             let _ = self.startup_mouse_button(event_loop, right, false);
                         }
@@ -1886,6 +1893,7 @@ impl Loading {
                     InGameMenuAction::SendCustomInput(token) => {
                         self.startup_dispatch_custom_token(event_loop, &token, true);
                         if token != "mouse.virtual.toggle"
+                            && token != "keyboard.toggle"
                             && token != "mouse.scroll.up"
                             && token != "mouse.scroll.down"
                         {
