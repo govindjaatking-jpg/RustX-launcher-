@@ -503,7 +503,7 @@ pub(super) enum Action {
     FmCloseModal,
     OpenUpdateScreen,
     CloseUpdateScreen,
-    TriggerUpdateInstall,
+    OpenUpdateDownload,
     CheckForUpdates,
 }
 
@@ -5063,24 +5063,13 @@ impl Launcher {
         }
     }
 
-    /// Full screen Material 3 view for update detection and automated installation.
+    /// Full screen Material 3 update view; APK downloads open in the browser for user review.
     fn draw_update_fullscreen_ui(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let status = crate::updater::get_status();
-        let (info, is_downloading, is_downloaded) = match &status {
-            crate::updater::UpdateStatus::Available(info) => (Some(info.clone()), false, false),
-            crate::updater::UpdateStatus::Downloading { .. } => {
-                let info = self.catalog.update_info.clone();
-                (info, true, false)
-            }
-            crate::updater::UpdateStatus::Downloaded { .. } => {
-                let info = self.catalog.update_info.clone();
-                (info, false, true)
-            }
-            crate::updater::UpdateStatus::Error(_) => {
-                let info = self.catalog.update_info.clone();
-                (info, false, false)
-            }
-            _ => (None, false, false),
+        let info = match &status {
+            crate::updater::UpdateStatus::Available(info) => Some(info.clone()),
+            crate::updater::UpdateStatus::Error(_) => self.catalog.update_info.clone(),
+            _ => None,
         };
 
         if let Some(ref i) = info {
@@ -5235,68 +5224,20 @@ impl Launcher {
         }
         ui.set_clip(None);
 
-        // Progress or Status Bar when downloading / installing (emerald/diamond 2px framed bar)
+        // A direct, reviewed GitHub download link is opened only after the user taps.
         let status_y = my + mh - 80.0;
         match &status {
-            crate::updater::UpdateStatus::Downloading {
-                progress,
-                downloaded,
-                total,
-            } => {
-                let track_w = mw - 40.0;
-                let track_r = [mx + 20.0, status_y, track_w, 12.0];
-                ui.rounded(
-                    track_r[0],
-                    track_r[1],
-                    track_r[2],
-                    track_r[3],
-                    5.0,
-                    my3_card_bg(),
-                );
-                ui.stroke_rounded(
-                    track_r[0],
-                    track_r[1],
-                    track_r[2],
-                    track_r[3],
-                    5.0,
-                    2.0,
-                    my3_border(),
-                );
-                let fill_w = (track_w * progress).clamp(6.0, track_w);
-                ui.rounded(
-                    track_r[0],
-                    track_r[1],
-                    fill_w,
-                    track_r[3],
-                    5.0,
-                    my3_accent(),
-                );
-                let prog_lbl = format!(
-                    "Downloading: {:.1} / {:.1} MiB ({:.0}%)",
-                    *downloaded as f32 / 1048576.0,
-                    *total as f32 / 1048576.0,
-                    progress * 100.0
-                );
-                ui.text(
-                    Face::SemiBold,
-                    12.0,
-                    mx + 20.0,
-                    status_y - 19.0,
-                    mc_diamond_accent(),
-                    &prog_lbl,
-                );
-            }
-            crate::updater::UpdateStatus::Downloaded { .. } => {
+            crate::updater::UpdateStatus::Checking => {
                 ui.text(
                     Face::SemiBold,
                     12.2,
                     mx + 20.0,
                     status_y - 16.0,
                     my3_accent(),
-                    "Download complete. Ready to install.",
+                    "Checking GitHub for updates…",
                 );
             }
-            crate::updater::UpdateStatus::Error(e) => {
+            crate::updater::UpdateStatus::Error(error) => {
                 ui.text_clipped(
                     Face::Medium,
                     12.0,
@@ -5304,7 +5245,7 @@ impl Launcher {
                     status_y - 16.0,
                     (mw - 40.0).max(80.0),
                     horizon_client::ui_theme::active_theme().danger,
-                    e,
+                    error,
                 );
             }
             _ => {}
@@ -5325,12 +5266,11 @@ impl Launcher {
             false,
         );
 
-        let (btn_lbl, btn_act, btn_enabled) = if is_downloading {
-            ("Downloading...", Action::TriggerUpdateInstall, false)
-        } else if is_downloaded {
-            ("Install Now", Action::TriggerUpdateInstall, true)
+        let checking = status == crate::updater::UpdateStatus::Checking;
+        let (btn_lbl, btn_act, btn_enabled) = if checking {
+            ("Checking…", Action::OpenUpdateDownload, false)
         } else {
-            ("Update & Install", Action::TriggerUpdateInstall, true)
+            ("Open GitHub Download", Action::OpenUpdateDownload, info.download_url.is_some())
         };
 
         button(
@@ -9476,24 +9416,17 @@ impl Launcher {
                 self.catalog.update_ui_open = false;
                 crate::updater::dismiss();
             }
-            Some(Action::TriggerUpdateInstall) => {
-                let status = crate::updater::get_status();
-                match status {
-                    crate::updater::UpdateStatus::Available(info) => {
-                        crate::updater::download_and_install_in_background(info, self.home.clone());
-                    }
-                    crate::updater::UpdateStatus::Downloaded { path, .. } => {
-                        crate::updater::trigger_install(&path);
-                    }
-                    crate::updater::UpdateStatus::Error(_) => {
-                        if let Some(info) = self.catalog.update_info.clone() {
-                            crate::updater::download_and_install_in_background(
-                                info,
-                                self.home.clone(),
-                            );
+            Some(Action::OpenUpdateDownload) => {
+                if let Some(info) = self.catalog.update_info.clone() {
+                    match crate::updater::open_release_download(&info) {
+                        Ok(()) => {
+                            self.catalog.status =
+                                "Opened the GitHub release in your browser for review and download.".into();
+                            self.catalog.update_ui_open = false;
+                            crate::updater::dismiss();
                         }
+                        Err(error) => self.catalog.status = error,
                     }
-                    _ => {}
                 }
             }
             Some(Action::CheckForUpdates) => {

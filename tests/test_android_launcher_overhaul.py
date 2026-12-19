@@ -1146,7 +1146,11 @@ class LauncherOverhaulTests(unittest.TestCase):
         platform_rs = _read_repo_file("crates/horizon-client/src/android/platform.rs")
         self.assertIn("let cls = env.get_object_class(activity)?;", platform_rs)
         updater_rs = _read_repo_file("crates/horizon-client/src/android/updater.rs")
-        self.assertIn("let cls = env.get_object_class(activity)?;", updater_rs)
+        manifest = _read_repo_file("packaging/android/AndroidManifest.xml")
+        self.assertIn("open_release_download", updater_rs)
+        self.assertIn("is_trusted_release_asset", updater_rs)
+        self.assertNotIn("installApk", updater_rs)
+        self.assertNotIn("REQUEST_INSTALL_PACKAGES", manifest)
         block_ids = _read_repo_file("crates/horizon-shaders/src/block_ids.rs")
         self.assertIn("by_name: std::collections::HashMap<String, Vec<usize>>,", block_ids)
         self.assertIn("pub fn contains_block(&self, name: &str) -> bool", block_ids)
@@ -1480,6 +1484,8 @@ class LauncherOverhaulTests(unittest.TestCase):
 
         touch_ui = _read_repo_file("crates/horizon-client/src/touch_ui.rs")
         self.assertIn('"Toggle Keyboard"', touch_ui)
+        self.assertIn('("Action: Hotbar Slot 1", "action:key.hotbar.1")', touch_ui)
+        self.assertIn('("Action: Hotbar Slot 9", "action:key.hotbar.9")', touch_ui)
         self.assertNotIn('("Mojo", !is_mcpe), ("MCPE", is_mcpe)', touch_ui)
         self.assertIn('"Reset Default"', touch_ui)
 
