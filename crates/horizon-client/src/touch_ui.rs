@@ -2675,8 +2675,8 @@ impl TouchUi {
 
         // Header
         ui.icon(Icon::Gear, dx + 12.0, dy + 14.0, 18.0, accent);
-        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Vortex Settings");
-        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Touch Controls • Vortex");
+        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Vortex Client");
+        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Utilities • Controls • Performance");
         let close_x = dx + dw - 38.0;
         ui.rounded(close_x, dy + 8.0, 30.0, 30.0, 8.0, card_bg);
         ui.border(close_x, dy + 8.0, 30.0, 30.0, 8.0, border_c);
