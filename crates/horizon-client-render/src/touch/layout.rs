@@ -99,19 +99,19 @@ impl ControlStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Mcpe => "MCPE",
-            Self::GoyControl => "Mojo Controls",
+            Self::GoyControl => "Vortex Controls",
         }
     }
     pub fn subtitle(self) -> &'static str {
         match self {
             Self::Mcpe => "Vanilla Bedrock touch controls",
-            Self::GoyControl => "MojoLauncher-style touch controls",
+            Self::GoyControl => "Vortex touch controls",
         }
     }
     pub fn section_title(self) -> &'static str {
         match self {
             Self::Mcpe => "MCPE Controls",
-            Self::GoyControl => "Mojo Controls",
+            Self::GoyControl => "Vortex Controls",
         }
     }
     pub fn storage_subdir(self) -> &'static str {
@@ -699,6 +699,17 @@ impl Settings {
         }
     }
 
+    /// Keep legacy built-in controls from rendering alongside the Vortex custom-button layout.
+    fn hide_legacy_builtin_controls(&mut self) {
+        for c in Control::ALL {
+            self.button_visibility[c as usize] = 2;
+            for row in &mut self.layouts {
+                row[c as usize].visible_in_game = false;
+                row[c as usize].visible_in_menu = false;
+            }
+        }
+    }
+
     /// Storage directory for a control system (`controls/mcpe` or `controls/goycontrol`).
     pub fn system_dir(game_home: &std::path::Path, style: ControlStyle) -> std::path::PathBuf {
         game_home.join(style.storage_subdir())
@@ -785,6 +796,9 @@ impl Settings {
                 }
                 s.preset_description = default_goy_preset_desc();
             }
+            // Older saves can retain the vanilla/MCPE movement pad visibility flags even
+            // though their custom Mojo buttons are active. Keep the two layouts separate.
+            s.hide_legacy_builtin_controls();
         }
         // Migrate legacy action:key.sneak / action:key.sprint tokens without overwriting user custom keybinds.
         for button in &mut s.custom_buttons {
@@ -1694,6 +1708,7 @@ impl Settings {
         };
 
         parsed.control_style = style;
+        parsed.hide_legacy_builtin_controls();
         parsed.preset_id = target_id.clone();
         parsed.active_profile = target_id.clone();
         parsed.preset_name = display_name.clone();
@@ -1904,13 +1919,7 @@ impl Settings {
                 if self.custom_buttons.is_empty() {
                     self.custom_buttons = Self::default_goy_buttons();
                 }
-                for c in Control::ALL {
-                    self.button_visibility[c as usize] = 2;
-                }
-                for m in 0..3 {
-                    self.layouts[m][Control::Move as usize].visible_in_game = false;
-                    self.layouts[m][Control::Move as usize].visible_in_menu = false;
-                }
+                self.hide_legacy_builtin_controls();
             }
         }
         self.sanitize();
@@ -2842,6 +2851,34 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
         assert!(restored.visible(Control::Attack));
         assert!(!restored.visible(Control::Chat));
+    }
+
+    #[test]
+    fn legacy_builtin_controls_are_hidden_without_dropping_custom_buttons() {
+        let file = std::env::temp_dir().join(format!(
+            "vortex-legacy-controls-{}.json",
+            std::process::id()
+        ));
+        let mut settings = Settings::default_goycontrol();
+        settings.button_visibility = [0; 14];
+        for row in &mut settings.layouts {
+            row[Control::Move as usize].visible_in_game = true;
+            row[Control::Move as usize].visible_in_menu = true;
+        }
+        let mut user_button = super::super::CustomButton::new("key.keyboard.r".into(), 16);
+        user_button.custom_label = "MY BUTTON".into();
+        settings.custom_buttons.push(user_button);
+        settings.save_to(&file).unwrap();
+
+        let loaded = Settings::load_from(&file);
+        assert_eq!(loaded.custom_buttons.len(), 17);
+        assert_eq!(loaded.custom_buttons.last().unwrap().custom_label, "MY BUTTON");
+        assert!(loaded.button_visibility.iter().all(|visibility| *visibility == 2));
+        assert!(loaded.layouts.iter().all(|row| {
+            !row[Control::Move as usize].visible_in_game
+                && !row[Control::Move as usize].visible_in_menu
+        }));
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

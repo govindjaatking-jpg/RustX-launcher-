@@ -2675,8 +2675,8 @@ impl TouchUi {
 
         // Header
         ui.icon(Icon::Gear, dx + 12.0, dy + 14.0, 18.0, accent);
-        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Mojo Settings");
-        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Mojo Controls • Vortex");
+        ui.text(Face::SemiBold, 13.0, dx + 36.0, dy + 9.0, text_c, "Vortex Settings");
+        ui.text(Face::Regular, 9.0, dx + 36.0, dy + 25.0, accent_hi, "Touch Controls • Vortex");
         let close_x = dx + dw - 38.0;
         ui.rounded(close_x, dy + 8.0, 30.0, 30.0, 8.0, card_bg);
         ui.border(close_x, dy + 8.0, 30.0, 30.0, 8.0, border_c);
@@ -2750,10 +2750,10 @@ impl TouchUi {
         let preset_lbl = if settings.preset_name.trim().is_empty() { "Default" } else { settings.preset_name.as_str() };
         draw_action_row(&mut ui, body_y + 126.0, 36.0, Some(Icon::Folder), "Load Controls", Some(preset_lbl), None);
 
-        // Control layout selector (Mojo Controls is the active layout)
+        // The user-facing control layout uses Vortex branding; Mojo is only a compatibility detail.
         ui.text(Face::SemiBold, 8.8, cx + 2.0, body_y + 170.0, muted_c, "CONTROL LAYOUT");
         let half = (cw - 6.0) * 0.5;
-        for (i, (lbl, sel)) in [("Mojo Controls", true), ("Reset Default", false)].into_iter().enumerate() {
+        for (i, (lbl, sel)) in [("Vortex Controls", true), ("Reset Default", false)].into_iter().enumerate() {
             let rx = cx + i as f32 * (half + 6.0);
             ui.rounded(rx, body_y + 184.0, half, 30.0, 7.0, if sel { accent } else { card_bg });
             ui.border(rx, body_y + 184.0, half, 30.0, 7.0, if sel { accent_hi } else { border_c });

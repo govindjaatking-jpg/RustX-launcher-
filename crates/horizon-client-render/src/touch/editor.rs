@@ -134,7 +134,9 @@ impl TouchControls {
             kb_scroll_x: 0.0,
             pod_expanded: true,
             pod_anim: 1.0,
-            show_hidden: true,
+            // The Vortex button layout replaces the old built-ins; don't ghost-render
+            // the legacy movement controls over the custom Mojo-style tiles on open.
+            show_hidden: self.settings.control_style != ControlStyle::GoyControl,
             active_drag: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),

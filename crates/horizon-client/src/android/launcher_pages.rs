@@ -6994,7 +6994,7 @@ impl Launcher {
                         "Customize MCPE controls with exact Minecraft sprites, size, opacity & alignment"
                     }
                     horizon_client::touch::ControlStyle::GoyControl => {
-                        "Customize Mojo Controls buttons, custom keys, toggle, swipe & pass-through"
+                        "Customize Vortex control buttons, custom keys, toggle, swipe & pass-through"
                     }
                 };
                 let preset_row_title = format!("{} Preset Selector", sys_name);

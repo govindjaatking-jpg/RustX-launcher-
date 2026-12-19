@@ -616,7 +616,10 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub resolution_scale_percent: u32,", layout)
         self.assertIn("pub fn control_icon_from_id(", touch_ui)
         self.assertIn("fn draw_preview_brackets(", touch_ui)
-        self.assertIn('"Mojo Settings"', touch_ui)
+        self.assertIn('"Vortex Settings"', touch_ui)
+        self.assertIn('"Vortex Controls"', touch_ui)
+        self.assertNotIn('"Mojo Settings"', touch_ui)
+        self.assertIn("hide_legacy_builtin_controls", layout)
         self.assertIn("SetResolutionScale(u32),", touch_ui)
         self.assertIn("ToggleGameAnimations,", touch_ui)
 
